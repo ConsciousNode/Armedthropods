@@ -138,3 +138,15 @@ Kehai's notes for the spec (not decided):
 - Possible alternative to a single 6/10 roll: a visible spore load built up by repeated exposure (resistance slows it,
   a cleanse resets it). Kham's call; either is deterministic with the seeded RNG.
 - Raiding target for opponents: workers carrying fresh prints home.
+
+### Convocation, round 3 (Kham's decisions, 2026-12-10). Starting values, all to be tuned from play
+- **Copy generations:** each print has a counter; each copy grown from it adds +1 and each +1 degrades the copy.
+  Husk at generation 20 for basic units, 10 for advanced. A fresh print resets it.
+- **Base healing:** no % heals. The base regenerates 0.05%/s on its own. A returning unit's burst heals 100 HP (basic)
+  or 150 HP (advanced), capped at 1000 HP per minute.
+- **Healing spores affect Convocation units only:** a burst never infects or affects attackers standing in it.
+- **Infection stays a chance roll** (6/10, or 1/10 with resistance). Kham: the late-game strength of a well-built
+  cyber army against the Convocation balances the feeling of unfairness.
+- **Chitinous husks** cost 0.5 supply each and fruit two at a time from one fruiting body.
+- All numbers above go in CONSTANTS, labelled as starting values; tuning comes from the T10 matrix and play, never
+  from claims in the report.
