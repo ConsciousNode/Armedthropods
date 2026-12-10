@@ -115,3 +115,26 @@ Open design questions (for Kham, not decided):
 - Counterplay so being mind-controlled feels fair: infection that is slow and visible, a cleanse or antifungal
   research for the other factions, and maybe a faction that resists it (Carapace armour?).
 - A death mechanic from the real fungus: infected units that die burst and spread spores.
+
+### Convocation, round 2 (Kham's answers, 2026-12-10)
+- **Wild critters** on the map: yes. (A nod to the old trick of mind-controlling a flyer and letting it roam as a spy.)
+- Its own worker and spore-spawned basic fighter are always available; anything beyond that has to be caught.
+- **Fungal resistance** is a researchable trait for other factions. Some units are immune by default: workers, certain
+  special units, "the slug", maybe most of the Brine Conglomerate (no known marine cordyceps). Infection is a chance,
+  never guaranteed: 6 in 10 without resistance, 1 in 10 with it.
+- **Control is permanent but timed out:** after a while the controlled unit leaves player control, walks home to the
+  fungal base and releases a spore cloud. That heals the base by a set % and the unit is lost, but its **spore print**
+  stays in the spore library.
+- **Library logistics:** workers must return to the home base or a **mycelial node** (the supply structure, which
+  spreads a mycelial network between itself and the home base by radius or area fill) to update the available library.
+- Controlled units and copies get **biological weapons and abilities only** (claws, bites, base movement speed); no cyber.
+- **Mycelial copies** are weaker but cheaper and faster to grow, and **degrade copy after copy (the "xerox effect")**
+  unless a fresh print is gathered, down to **chitinous husks** that do almost no damage but soak a lot.
+
+Kehai's notes for the spec (not decided):
+- Pin down what the copy generation counts: e.g. each print carries a generation number, each copy grown from it
+  adds one, and a fresh print of the same type resets it.
+- Cap the base heal from returning units (per minute, or diminishing), so mass conversion can't make the base unkillable.
+- Possible alternative to a single 6/10 roll: a visible spore load built up by repeated exposure (resistance slows it,
+  a cleanse resets it). Kham's call; either is deterministic with the seeded RNG.
+- Raiding target for opponents: workers carrying fresh prints home.
