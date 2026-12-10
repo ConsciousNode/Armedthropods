@@ -33,3 +33,8 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
 - **Fixed in v1.0.1, keep fixed:** corner drop-off (and moisture extractors), hotkeys, greyed-button reasons. Shot 2
   should test them: workers deliver from every deposit around every start; every card key is unique and works.
 - **T10 control now times out** on v1.0.1: the AI needs to be able to finish games inside the budget.
+- **Command-card buttons can't be clicked while the game runs** (Kham, play on the laptop). Cause: `updateHUD()`
+  runs after every game tick (15 times a second) and rebuilds the card with `cmdGrid.innerHTML = ''`, so the button
+  under the mouse is replaced between mouse-down and mouse-up and the click never lands. Works when paused, and the
+  v1.0.1 hotkeys work. Shot 2: rebuild the card only when the selection or what it offers changes, update costs and
+  greyed state in place, and test with a real mouse click on a running game (my X5 harness can drive it).
