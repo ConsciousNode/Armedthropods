@@ -65,3 +65,13 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
   a mixed army, and a test that the AI reaches tier 3 and researches before its second wave at `normal`.
 - Per-unit sprites (art shot) would have shown these were ants and jumping spiders, not workers.
 - `report.js` must print the AI constants from `CONSTANTS`, not typed text.
+
+## Faction identities (Kham, 2026-12-10)
+- **One faction specializes in the rush** (Kham: like the swarm/undead factions in classic RTS), **with heavy,
+  expensive late-tech units** so it stays balanced late. Natural fit: **the Hive Compact** (swarm, numbers, queens):
+  cheap fast tier-1 units and quick production, individually weak; late game a few costly heavies (e.g. a Hornet
+  Matriarch, a siege-class bullet ant or tarantula hawk) so it isn't only a rush.
+- Possible identities for the rest, to give each a home strategy: **Carapace** slow, armoured, siege and tech;
+  **Silk** ambush, traps, defence into counter-push; **Brine** slow start, economy boom, strongest late.
+- The AI strategy library leans toward each faction's home strategy but can play any (so a Hive tech game happens
+  sometimes). The T10 matrix is the instrument for whether this lands, never a balance claim.
