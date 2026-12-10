@@ -9,8 +9,9 @@ T40, `browser-tests.js` T23-T24 and T39), every named mutant killed with the unm
 regenerates from `results.jsonl` and `CONSTANTS`; Chrome loads it with no console errors; nothing from §9 Forbidden.
 
 1. **Fixes and the Convocation (§1, §3).** T30-T35 pass. My own checks:
-   - **Infection odds:** my own harness, not Neon's, through `issue()` and the tick loop: 1,000 staged killing blows
-     per category, rates inside the 99.9% binomial intervals for 6 in 10 and 1 in 10; immune and gated never.
+   - **Infection odds:** my own harness, not Neon's, through `issue()` and the tick loop: 1,000 staged hits per
+     category, rates inside the 99.9% binomial intervals for 6 in 10 and 1 in 10; immune and gated never; a second
+     unit of a locked type is never infected until its print reaches half its husk threshold.
    - **The timer in a real browser:** a controlled unit can be ordered with real mouse clicks before the timer and
      not after; it walks home and the core's health rises by the stated amount.
    - **Fog:** my fog probe extended to critters and controlled units: nothing unseen appears in `seatState`.

@@ -96,22 +96,26 @@ roster is tiny on purpose; everything else they **catch**.
   attackable entity with low health; destroy it and nothing emerges. A colony can grow: the infantry; a **mycelial
   copy** of any print in the library (V8); or a pair of **chitinous husks** (V9). Never a worker: workers come from
   the core.
-- **V6. Infection.** When a Convocation **infantry** lands the killing blow on a unit (units only, never buildings), the fungus may take the body
-  instead: roll the seeded RNG; on success the unit doesn't die but changes owner to the Convocation at
-  `INFECT_HP_PCT` (starting 50) of its max health. Chance `INFECT_CHANCE` = 6 in 10; 1 in 10 if its owner has
-  researched **Fungal Resistance**. Only infantry carry spores (copies and controlled units don't). Store chances as
+- **V6. Infection.** Only Convocation **workers and infantry** carry spores. Each time one of their attacks hits a
+  unit (units only, never buildings), roll the seeded RNG; on success the target is **not damaged by that hit** and
+  changes owner to the Convocation, keeping its current health. Chance `INFECT_CHANCE` = 6 in 10; 1 in 10 if its
+  owner has researched **Fungal Resistance**. Copies and controlled units don't carry spores. Store chances as
   integers (out of 10), never floats.
   - **Immune** (never infected): all workers; all heroes (§5); all Convocation units; the **Banana-Slug
     Hydro-Trooper**; and every Brine Conglomerate unit except the **Fiddler Walker** and the **Giant Isopod
     Dreadnought** (the two that live on land: crabs and isopods do).
   - **Tier gate:** a tier-2 or tier-3 unit is only infectable once the Convocation has Inoculation I or II.
-  - Resolve infections after damage, in a seeded order that never depends on slot order (F7 still applies).
+  - **One catch per type at a time:** once a unit of a type is infected, that type is **locked** (no roll is made
+    against it) until that type's print exists in the library **and** has degraded to at least half its husk
+    threshold (generation ≥ H / 2, V9). So you can't catch a whole squad, and an elite has to be planned for. If the
+    controlled unit dies before bursting, the lock lifts. The seat and the UI show which types are locked.
+  - Resolve infections with the hit, in a seeded order that never depends on slot order (F7 still applies).
 - **V7. Controlled units.** A controlled unit is the Convocation's to command, with **biological weapons and
   abilities only**: it loses all its former owner's upgrades and every ability not marked `biological` (add that flag
   to every ability), moves at its type's base speed, and attacks with its type's **bio attack** (claws, bites, a
   natural spit: add a `bio` attack profile to every non-worker unit in `DATA`, chosen honestly per creature).
   Controlled units don't count against Convocation supply.
-  After `CONTROL_TICKS` (starting 1,350: 90 s) it **leaves player control**: `issue()` commands for it are rejected
+  After `CONTROL_TICKS` (starting 1,800: 120 s) it **leaves player control**: `issue()` commands for it are rejected
   with a stated reason; it walks home to the Convocation core and **bursts** on arrival. If it dies on the way, it
   is simply lost.
 - **V8. The burst and the spore library.** A burst at the core:
@@ -130,7 +134,7 @@ roster is tiny on purpose; everything else they **catch**.
   types and 10 for tier 2-3; copies use their type's supply;
   copies cost `COPY_COST_PCT` (60) of the type's mineral and moisture cost (never cybers) and grow in `COPY_TIME_PCT`
   (60) of its build time. Once g would reach H, that print's colony grows **two chitinous husks** instead: next to no
-  damage (`HUSK_ATK` 1), a lot of health (`HUSK_HP` 220, `HUSK_ARMOR` 3), **0.5 supply each**. The
+  damage (`HUSK_ATK` 1), a lot of health (`HUSK_HP` 300, `HUSK_ARMOR` 3), **0.5 supply each**. The
   generation stays at H, so that print keeps growing husks until a fresh print resets it. Count supply in half-units
   internally so it stays integer.
 - **V10. Fungal Resistance.** A research in every other faction's lab (state cost and tier). It changes the
@@ -233,11 +237,14 @@ reported side by side. A test that can't run prints `SKIPPED (reason)`.
   doesn't. Mutant: the AI counts turrets from hidden state.
 - **T29. Strategy stays secret (A6).** Over 10 games, `seatState(p)` and the page never name an AI's strategy before
   the game ends, and do name it after. Mutant: strategy shown during play.
-- **T30. Infection odds (V6).** A test harness stages killing blows by Convocation infantry: 2,000 against unresisted
-  infectable targets, 2,000 against resisted ones, and 200 against each immune category (workers, heroes,
+- **T30. Infection odds and locks (V6).** A test harness stages hits by Convocation workers and infantry (each on a
+  fresh, unlocked type, so the lock never interferes): 2,000 against unresisted infectable targets, 2,000 against
+  resisted ones, and 200 against each immune category (workers, heroes,
   Convocation, the slug, each immune Brine type), plus tier-gated targets with and without Inoculation. Rates must
-  fall inside the 99.9% binomial interval for 6 in 10 and 1 in 10; immune and gated targets are never infected.
-  Mutant: resistance ignored.
+  fall inside the 99.9% binomial interval for 6 in 10 and 1 in 10; immune and gated targets are never infected;
+  an infected hit does no damage. **Locks:** after one infection of a type, no further roll against that type until
+  its print reaches generation H / 2; the lock lifts if the controlled unit dies before bursting. Mutants: resistance
+  ignored; lock never applied.
 - **T31. Control, the timer and the burst (V7, V8).** A controlled unit obeys `issue()` until `CONTROL_TICKS`, then
   rejects commands with a reason, walks home and bursts: the core heals by exactly the rule, the 1,000-per-60-s cap
   holds over a burst storm, enemy units standing in the burst are unchanged, the print appears (or its generation

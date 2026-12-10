@@ -4,7 +4,7 @@ Spec by Kehai Interim for Gemini Neon, 2026-12-10, from the shot 2 audit and Kha
 
 | file | SHA-256 |
 |---|---|
-| PROMPT.md | 7e3999527bb93c1d0d4fd77cbda6da8f0b3b5b7e15e42530d62bbccf1628fe45 |
+| PROMPT.md | f9685a15e8a90b34184f71ef8f2c1fb12df0a4ec0b364fc1f577e08bea3a1b6c |
 | armedthropods_shot2.html | 6be5a7678ee7946917725604e09c190fcccbcbe9b4aa278d33637d19eaff04ac |
 | ar-tests.js | 4486c41ba10310b5f98b26daa8b124974872eb381378dfba2d34af106b055f8f |
 | browser-tests.js | 3e0020dc2f22984eceed3967f92137908b7c93b6bee7cab53fc77c465c3eeab4 |
