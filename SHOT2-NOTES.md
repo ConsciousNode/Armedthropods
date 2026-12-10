@@ -52,3 +52,9 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
 ## Shot 2 playtest (Kham, 2026-12-10)
 - The computer attacked. Building felt intuitive. He built a dew collector because the game told him he needed one
   (the greyed-button reasons doing their job).
+- **AI tuning for the next shot** (Kham): the AI rushes. It trickles each new tier-1 unit at you one at a time from
+  ~44 s and never techs (one tier-2 building, 0-1 research by the time it wins at ~2 min vs a passive player). Next
+  shot: build-up phases (economy, then tech to tier 2-3 and research, then waves), waves that gather before moving,
+  a mixed army, and a test that the AI reaches tier 3 and researches before its second wave at `normal`.
+- Per-unit sprites (art shot) would have shown these were ants and jumping spiders, not workers.
+- `report.js` must print the AI constants from `CONSTANTS`, not typed text.

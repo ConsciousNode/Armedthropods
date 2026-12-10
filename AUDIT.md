@@ -33,6 +33,17 @@ need a fix.**
   entity drifts for reasons unrelated to fog; and once the AI wins, a decoy that keeps a player alive changes the
   state legitimately. X2 now gives both runs the same ids and compares the AI's commands, not unit positions.
 
+## Added after Kham's playtest
+- **The AI rushes instead of teching** (Kham: "so ready to attack that it was sending its workers to attack rather
+  than building the tech tree"). Measured against a player who sits still, every faction at `normal`: from about tick
+  660 (44 s) it sends each new tier-1 unit (army ants, jumping spiders, tiger beetles, crabs) on its own as soon as
+  it's trained, and wins by tick 1596-1937 (under 2 min 10 s) with 7-10 basic units, one tier-2 building and 0-1
+  research. No workers ever came near the base: the "workers" were basic combat units, which look identical to
+  workers because every unit in a faction draws the same body (finding 5 of audit 1).
+- **REPORT.md's AI timing table is hand-typed and stale.** `report.js` prints `normal: thinkInterval=22,
+  maxWorkers=8, forceAttackTick=4200` as literal text; the build's `CONSTANTS` say 18, 11 and 3200 (easy and hard
+  differ too). The spec forbids hand-typed numbers in the report.
+
 ## Reproduce
 ```
 node delivery/shot2/ar-tests.js ; node delivery/shot2/browser-tests.js
