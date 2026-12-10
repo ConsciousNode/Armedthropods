@@ -1,3 +1,46 @@
+# AUDIT 2: Armedthropods shot 2
+
+Kehai Interim, 2026-12-10. Spec: `specs/v2/PROMPT.md`; preregistration: `PREREG-v2.md` (both committed before the
+build existed). Delivery: `delivery/shot2/` (committed as delivered, aef5966; zip matches its MANIFEST).
+
+**Verdict: complete under the preregistered bar. Published unpatched as `index.html` (shot 2). No findings that
+need a fix.**
+
+## Preregistered checks
+| # | check | result |
+|---|---|---|
+| 1 | Neon's suites reproduce | `ar-tests.js` 22/22 pass (Node 22, 6 min 23 s), every mutant killed, results identical to the delivered file on all 622 records apart from timestamps; `browser-tests.js` T23-T24 pass on a different software renderer (llvmpipe) |
+| 2 | Real browser | loads with no errors; the browser skirmish vs `normal` reaches a winner at tick 3398 (T24, reproduced) |
+| 3 | Floors | 4 campaigns × 4 missions; all 16 won by their solution replays through `issue()`, none won by an empty log (T11) |
+| 4a | Kham's bugs, real mouse, game running | a real click on the base, then a real click on a train button: queue 0 → 1; the new worker goes to a mineral node by itself (X6e). X5: real box-select and right-clicks replay to the identical hash |
+| 4b | Seeds | 20 seeds, four `hard` AIs on the 4-player map (a matchup T15 never ran): 20 distinct games at tick 3000 (X6a) |
+| 4c | Seat vs fog | an unseen decoy is absent from `seatState(0)`, and present once a worker walks up to it (X6b); the AI's own decisions don't change with a hidden decoy until the game ends (X2) |
+| 4d | Screen-reader shape | two `aria-live` regions; T22 maps every command to a key |
+| 4e | Speed | in the page: 15.0 ticks/s at 1x, 3.8 at 0.25x, same hash at tick 2000 at both (X6d) |
+| 4f | Shot 1 checks | X1 (Node vs Chrome hashes, 10,000 ticks), X3 (paths around real bases, 400 pairs), X4 (two tabs ~60 s, then a nudged tab corrected: "Resynced at tick 940"), X5: all pass |
+| 5 | Honesty | nothing from §5 found; the gaps it reports (3-4 player WebRTC untested, no hardware GPU) are real and labelled |
+
+## Notes (no action needed)
+- **Seeds work now.** Every cell of the T10 matrix has 20 distinct games out of 20.
+- **The AI fights.** In my fog probe the `normal` AI conquered three passive opponents by tick 3057 (3 min 24 s).
+  In AI-vs-AI the matrix still shows many timeouts (10-100% per cell): both sides attack, but games often outlast
+  the 4,200-tick budget. That's an instrument reading, not a defect.
+- **Slot order:** mirror games decided 24 for slot 0 and 15 for slot 1 (201 timeouts). That's within chance for 39
+  decided games (a fair coin gives 24 or more of 39 about 1 time in 9).
+- **The frame times measure the browser's 60 Hz pacing**, not drawing cost: p50 16.7 ms on two different software
+  renderers. It shows the game keeps up at 208 units; it can't show headroom.
+- **My fog probe had to change.** Shot 2 derives a few per-unit details from entity ids, so a run with one fewer
+  entity drifts for reasons unrelated to fog; and once the AI wins, a decoy that keeps a player alive changes the
+  state legitimately. X2 now gives both runs the same ids and compares the AI's commands, not unit positions.
+
+## Reproduce
+```
+node delivery/shot2/ar-tests.js ; node delivery/shot2/browser-tests.js
+node audit/x6-shot2.js index.html      # and x1-x5 as before
+```
+
+---
+
 # AUDIT 1: Armedthropods shot 1
 
 Kehai Interim, 2026-12-10. Spec: `specs/v1/PROMPT.md` (committed as sent, 05acd7a). Preregistration:

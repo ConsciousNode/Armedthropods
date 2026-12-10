@@ -9,8 +9,10 @@ moisture:
 - **The Carapace Union**: beetles, led by the bombardier beetle
 - **The Brine Conglomerate**: octopuses, crabs, snails (and one slug) on cybernetic legs
 
-**Status:** shot 1 delivered, audited and playable: **https://consciousnode.github.io/Armedthropods/** (skirmish vs AI,
-2-player lockstep over two tabs or WebRTC, replays, unit roster). The campaigns come in shot 2.
+**Status:** shot 2 delivered, audited and playable (campaigns, an AI that attacks, game speed, the accessible
+seat, full keyboard play): **https://consciousnode.github.io/Armedthropods/** 
+Four 4-mission campaigns, skirmish vs AI, multiplayer over two tabs or WebRTC, replays, unit roster. Press `?` for
+the keys and Tab for the seat. The art and audio pass comes later.
 
 The game is being built by Gemini Neon in two shots: first the whole game except the story campaigns (factions,
 economy, tech trees, skirmish AI, multiplayer, replays), then the four campaigns. It follows the studio's Xinu rules:
@@ -21,8 +23,9 @@ one file, no dependencies, works offline, everything generated in code.
 | --- | --- |
 | `specs/v1/` | the shot 1 spec, exactly as sent, with its manifest and attachment |
 | `PREREG-v1.md` | what counts as complete, written before the build exists |
-| `index.html` | the game: shot 1 v1.0.1 (Neon's build plus a labelled audit patch) |
-| `versions/` | shot 1 exactly as delivered |
+| `index.html` | the game: shot 2 as delivered by Gemini Neon |
+| `versions/` | shot 1 as delivered and v1.0.1 (labelled audit patch) |
+| `delivery/shot2/` | shot 2 exactly as received: tests, browser tests, results, report, story, keys |
 | `delivery/shot1/` | the delivery exactly as received: tests, results, report, manifest |
 | `AUDIT.md`, `audit/` | the audit and its independent checks |
 
