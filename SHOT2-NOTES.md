@@ -29,3 +29,7 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
   ack (flash on the deposit, worker voice) and a message when an order falls through; new workers rally to
   minerals by default; one clear moisture rule per faction, shown in the tooltip; workers stay on their resource
   type when a deposit runs out. A test drives real clicks on the deposit's edge and checks the order is gather.
+
+- **Fixed in v1.0.1, keep fixed:** corner drop-off (and moisture extractors), hotkeys, greyed-button reasons. Shot 2
+  should test them: workers deliver from every deposit around every start; every card key is unique and works.
+- **T10 control now times out** on v1.0.1: the AI needs to be able to finish games inside the budget.

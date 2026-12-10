@@ -62,6 +62,19 @@ report the number, and a test must check for slot-order bias.
    for the slug). Researched augments do show as small coloured overlays (M14). So factions are told apart at a glance
    (M18), but units within a faction aren't. Added after publishing, when Kham asked about graphics.
 
+6. **Workers can't drop off from a corner** (found in play by Kham). Drop-off reach was measured from the base's
+   centre (size × 0.5 + 0.9 = 2.4 for a 3×3 base), but a worker at a corner stops 2.83 away. 4 of the 9 deposits
+   around a start never deliver; Hive and Carapace moisture extractors yield nothing at all (0 in 2 minutes with 4
+   workers; Silk and Brine only get their passive trickle). Likely why the AIs rarely finish games.
+7. **Command-card hotkeys are labels only.** Every building shows [B], every unit [T], every research [R]; none are
+   bound. Greyed buttons gave no reason and still entered build mode when clicked.
+
+**v1.0.1 patch (published as `index.html`; delivered build in `versions/`):** reach measured to the footprint edge
+(`_footGap`, `FOOTPRINT_REACH`), unique working hotkeys, greyed buttons say what they need. All marked `v1.0.1 patch`
+in the code. Checked in a real browser: three workers on a corner node, 400 → 670 minerals in 40 s (delivered:
+400 → 400); B then H places a Hex Comb. Neon's suite on v1.0.1: 12 pass, **T10 fails**: with working economies
+the handicap control times out instead of finishing (AI that finishes games is a shot 2 item).
+
 ## Reproduce
 ```
 node delivery/shot1/ar-tests.js                    # Neon's suite (reads armedthropods.html beside it)

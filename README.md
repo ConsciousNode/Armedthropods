@@ -21,7 +21,8 @@ one file, no dependencies, works offline, everything generated in code.
 | --- | --- |
 | `specs/v1/` | the shot 1 spec, exactly as sent, with its manifest and attachment |
 | `PREREG-v1.md` | what counts as complete, written before the build exists |
-| `index.html` | the game: shot 1 as delivered by Gemini Neon |
+| `index.html` | the game: shot 1 v1.0.1 (Neon's build plus a labelled audit patch) |
+| `versions/` | shot 1 exactly as delivered |
 | `delivery/shot1/` | the delivery exactly as received: tests, results, report, manifest |
 | `AUDIT.md`, `audit/` | the audit and its independent checks |
 

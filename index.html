@@ -156,7 +156,7 @@ select, input[type="text"], input[type="number"], textarea {
     <div class="title-banner">
       <div>
         <h1>ARMEDTHROPODS: AFTER MAN</h1>
-        <div class="sub">Deterministic Lockstep RTS &middot; ConsciousNode SoftWorks ("Xinu") &middot; Shot 1 of 2 &middot; Offline Single-File Build</div>
+        <div class="sub">Deterministic Lockstep RTS &middot; ConsciousNode SoftWorks ("Xinu") &middot; Shot 1 of 2 &middot; v1.0.1 (audit patch) &middot; Offline Single-File Build</div>
       </div>
       <div class="nav-row">
         <button id="btn-open-roster">Unit Roster</button>
@@ -333,7 +333,7 @@ select, input[type="text"], input[type="number"], textarea {
 // ============================================================================
 
 const CONSTANTS = Object.freeze({
-  VERSION: '1.0.0-shot1',
+  VERSION: '1.0.1-shot1', // v1.0.1 patch (Kehai Interim, 2026-12-10): dropoff reach + command-card hotkeys, see AUDIT.md
   TICK_HZ: 15,
   CELL_SIZE: 1,
   SQRT2: Math.sqrt(2),
@@ -353,6 +353,7 @@ const CONSTANTS = Object.freeze({
   CARRY_MOISTURE: 8,
   WRECK_CYBER_FRACTION: 0.4, // 40% of destroyed entity's cybers cost becomes salvageable wreck
   PASSIVE_MOISTURE_TICKS: 30,// Passive extractors harvest every 30 ticks (2s)
+  FOOTPRINT_REACH: 0.9,       // v1.0.1 patch (Kehai Interim, 2026-12-10, see AUDIT.md finding 6): worker reach to a building's footprint edge
   PASSIVE_MOISTURE_AMT: 4,   // 4 moisture per 2s (2.0/s)
   CANCEL_REFUND_FRACTION: 0.75,
   REPAIR_RATE_HP_PER_TICK: 1.5,
@@ -2685,8 +2686,10 @@ class Game {
       // Return to nearest completed dropoff
       const drop = this._findNearestDropoff(e.owner, e.x, e.y);
       if (!drop) { e.order = 'idle'; return; }
-      const reach = (DATA.buildings[drop.type].size || 3) * 0.5 + 0.9;
-      if (this._dist(e.x, e.y, drop.x, drop.y) > reach) {
+      // v1.0.1 patch (Kehai Interim, 2026-12-10, see AUDIT.md finding 6): measure reach to the building's footprint, not its centre. The centre
+      // test (size * 0.5 + 0.9) was shorter than the diagonal to a 3x3 base, so workers arriving at a corner
+      // could never drop off and stood vibrating against it.
+      if (this._footGap(e.x, e.y, drop) > CONSTANTS.FOOTPRINT_REACH) {
         this._moveToward(e, drop.x, drop.y, stats);
       } else {
         e.gatherTimer++;
@@ -2704,12 +2707,13 @@ class Game {
     }
 
     // Move to deposit or moisture building
-    let targetX = 0, targetY = 0, dep = null, resType = 'minerals', reach = 1.3;
+    let targetX = 0, targetY = 0, dep = null, resType = 'minerals', reach = 1.3, footBld = null;
     if (e.buildTargetId) {
       const bld = this._findEntity(e.buildTargetId);
       if (!bld || !bld.completed) { this._nextOrder(e); return; }
       targetX = bld.x; targetY = bld.y;
       reach = (DATA.buildings[bld.type].size || 2) * 0.5 + 0.9;
+      footBld = bld; // v1.0.1 patch (Kehai Interim, 2026-12-10, see AUDIT.md finding 6)
       resType = 'moisture';
       for (let i = 0; i < this.deposits.length; i++) {
         const d = this.deposits[i];
@@ -2732,7 +2736,7 @@ class Game {
       else if (dep.type === 'water_source') resType = 'moisture';
     }
 
-    if (this._dist(e.x, e.y, targetX, targetY) > reach) {
+    if (footBld ? this._footGap(e.x, e.y, footBld) > CONSTANTS.FOOTPRINT_REACH : this._dist(e.x, e.y, targetX, targetY) > reach) {
       this._moveToward(e, targetX, targetY, stats);
     } else {
       e.gatherTimer++;
@@ -3087,6 +3091,15 @@ class Game {
       if (d2 < bestD2) { bestD2 = d2; best = d; }
     }
     return best;
+  }
+
+  // v1.0.1 patch (Kehai Interim, 2026-12-10, see AUDIT.md finding 6): distance from a point to a building's footprint (the same cells
+  // _rebuildBlockedAndSupply blocks). 0 inside it.
+  _footGap(x, y, bld) {
+    const size = DATA.buildings[bld.type].size || 2, half = Math.floor(size / 2);
+    const x0 = Math.floor(bld.x) - half, y0 = Math.floor(bld.y) - half, x1 = x0 + size, y1 = y0 + size;
+    const dx = x < x0 ? x0 - x : (x > x1 ? x - x1 : 0), dy = y < y0 ? y0 - y : (y > y1 ? y - y1 : 0);
+    return Math.sqrt(dx * dx + dy * dy);
   }
 
   _dist(x0, y0, x1, y1) {
@@ -6319,6 +6332,9 @@ const ARApp = {
       }
 
       const k = e.key.toLowerCase();
+      // v1.0.1 patch (Kehai Interim, 2026-12-10, see AUDIT.md finding 7): a key shown on the command card runs that button.
+      const cardBtn = [...document.querySelectorAll('#cmd-grid button')].find((b) => b.dataset.hk === k);
+      if (cardBtn && k !== 'w' && k !== 'escape') { if (k === ' ') e.preventDefault(); cardBtn.click(); return; }
       if (k === 'a') this.commandMode = 'attack_move';
       else if (k === 'p') this.commandMode = 'patrol';
       else if (k === 'h') this.issueLocal({ t: 'hold', ids: this.selectedIds.slice() });
@@ -6500,12 +6516,38 @@ const ARApp = {
 
     if (primary.owner !== this.localPlayer || this.spectator) return;
 
-    const addBtn = (label, hk, costText, onClick, disabled) => {
+    // v1.0.1 patch (Kehai Interim, 2026-12-10, see AUDIT.md finding 7): every list button used to show the same label ([B] for
+    // every building, [T] for every unit, [R] for every research) and none of them were bound. Each button now gets
+    // its own key (the fixed ones as before; list items take the first free letter of their name), the key works,
+    // and a greyed button says what it is missing instead of entering build mode anyway.
+    const RESERVED = { w: 1 };               // W: idle worker, always global
+    const usedKeys = {};
+    const pickKey = (label, hk) => {
+      if (hk && hk.length === 1 && !usedKeys[hk.toLowerCase()]) { usedKeys[hk.toLowerCase()] = 1; return hk.toUpperCase(); }
+      if (hk && hk.length > 1) return hk;    // 'Esc'
+      for (const ch of (label + 'QERTYUIOPDFGJKLZXVNM').toLowerCase()) {
+        if (ch >= 'a' && ch <= 'z' && !usedKeys[ch] && !RESERVED[ch]) { usedKeys[ch] = 1; return ch.toUpperCase(); }
+      }
+      return '';
+    };
+    const missingReqs = (reqs) => (reqs || []).filter((r) => !this.game._hasRequirements(this.localPlayer, [r]))
+      .map((r) => (ARCore.DATA.buildings[r] || ARCore.DATA.upgrades[r] || { name: r }).name);
+    const addBtn = (label, hk, costText, onClick, disabled, why) => {
+      const key = pickKey(label, hk);
       const b = document.createElement('button');
       b.className = 'cmd-btn' + (disabled ? ' disabled' : '');
-      b.innerHTML = '<span>' + label + ' <span class="hk">[' + hk + ']</span></span>' + (costText ? '<span class="cost">' + costText + '</span>' : '');
-      b.addEventListener('click', onClick);
+      b.dataset.hk = key.length === 1 ? key.toLowerCase() : (key === 'Esc' ? 'escape' : '');
+      if (why) b.title = why;
+      b.innerHTML = '<span>' + label + (key ? ' <span class="hk">[' + key + ']</span>' : '') + '</span>' + (costText ? '<span class="cost">' + costText + '</span>' : '') +
+        (disabled && why ? '<span class="cost" style="color:#f472b6">' + why + '</span>' : '');
+      b.addEventListener('click', () => { if (!disabled) onClick(); });
       cmdGrid.appendChild(b);
+    };
+    const lackText = (def) => {
+      const miss = missingReqs(def.requires);
+      if (miss.length) return 'Needs ' + miss.join(', ');
+      if (!this.game._canAfford(p, def.cost)) return 'Not enough resources';
+      return '';
     };
 
     if (primary.kind === 'unit') {
@@ -6515,9 +6557,9 @@ const ARApp = {
           const bd = ARCore.DATA.buildings[bid];
           if (bd.faction !== p.faction) continue;
           const ok = this.game._hasRequirements(this.localPlayer, bd.requires) && this.game._canAfford(p, bd.cost);
-          addBtn(bd.name, 'B', bd.cost.minerals + 'M ' + bd.cost.cybers + 'C ' + bd.cost.moisture + 'W', () => {
+          addBtn(bd.name, '', bd.cost.minerals + 'M ' + bd.cost.cybers + 'C ' + bd.cost.moisture + 'W', () => {
             this.commandMode = 'build'; this.pendingBuildType = bd.id;
-          }, !ok);
+          }, !ok, ok ? '' : lackText(bd));
         }
       } else {
         addBtn('Attack-Move', 'A', '', () => { this.commandMode = 'attack_move'; });
@@ -6530,7 +6572,7 @@ const ARApp = {
         (def.abilities || []).forEach((abId, idx) => {
           const ab = ARCore.DATA.abilities[abId];
           const cd = primary.abilityCooldowns[abId] || 0;
-          addBtn(ab.name, idx === 0 ? 'Q' : 'E', cd > 0 ? 'CD ' + Math.ceil(cd / 15) + 's' : ab.target, () => {
+          addBtn(ab.name, '', cd > 0 ? 'CD ' + Math.ceil(cd / 15) + 's' : ab.target, () => {
             if (ab.target === 'self' || ab.target === 'toggle') {
               this.issueLocal({ t: 'ability', ids: this.selectedIds.slice(), abilityId: ab.id });
             } else {
@@ -6547,17 +6589,17 @@ const ARApp = {
         (def.trains || []).forEach((uid) => {
           const ud = ARCore.DATA.units[uid];
           const ok = this.game._hasRequirements(this.localPlayer, ud.requires) && this.game._canAfford(p, ud.cost) && p.supplyUsed + ud.supply <= p.supplyCap;
-          addBtn(ud.name, 'T', ud.cost.minerals + 'M ' + ud.cost.cybers + 'C ' + ud.cost.moisture + 'W', () => {
+          addBtn(ud.name, '', ud.cost.minerals + 'M ' + ud.cost.cybers + 'C ' + ud.cost.moisture + 'W', () => {
             this.issueLocal({ t: 'train', buildingId: primary.id, unitType: uid });
-          }, !ok);
+          }, !ok, ok ? '' : (lackText(ud) || 'Supply full: build more supply'));
         });
         (def.researches || []).forEach((upId) => {
           if (p.research[upId]) return;
           const up = ARCore.DATA.upgrades[upId];
           const ok = this.game._hasRequirements(this.localPlayer, up.requires) && this.game._canAfford(p, up.cost);
-          addBtn(up.name, 'R', up.cost.minerals + 'M ' + up.cost.cybers + 'C', () => {
+          addBtn(up.name, '', up.cost.minerals + 'M ' + up.cost.cybers + 'C', () => {
             this.issueLocal({ t: 'research', buildingId: primary.id, upgradeId: upId });
-          }, !ok);
+          }, !ok, ok ? '' : lackText(up));
         });
         if (primary.trainQueue.length > 0 || primary.researchQueue.length > 0) {
           addBtn('Cancel Last', 'X', '75% refund', () => this.issueLocal({ t: 'cancel', buildingId: primary.id, queueType: primary.researchQueue.length > 0 ? 'research' : 'train' }));
