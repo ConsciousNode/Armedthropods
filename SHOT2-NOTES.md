@@ -48,3 +48,7 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
   **The seat is an accessibility feature** (Kham, 2026-12-10): built for screen readers (real text, an ARIA live
   region for alerts like "under attack", every command reachable from the keyboard), so blind and low-vision players
   can play, and so can AI players: AI accessibility is accessibility too (Kham). One honest view, for everyone.
+
+## Shot 2 playtest (Kham, 2026-12-10)
+- The computer attacked. Building felt intuitive. He built a dew collector because the game told him he needed one
+  (the greyed-button reasons doing their job).
