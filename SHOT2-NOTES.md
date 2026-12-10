@@ -150,3 +150,10 @@ Kehai's notes for the spec (not decided):
 - **Chitinous husks** cost 0.5 supply each and fruit two at a time from one fruiting body.
 - All numbers above go in CONSTANTS, labelled as starting values; tuning comes from the T10 matrix and play, never
   from claims in the report.
+
+### Convocation, round 4 (Kham, 2026-12-10, before shot 3 was sent)
+- Infection is not on a killing blow: only Convocation workers and basic infantry can infect, so an elite takes
+  planning. One catch per type at a time: a type can't be infected again until its print is at least 50% degraded.
+- Immune Brine set (all but the Fiddler Walker and Giant Isopod): agreed. Controlled units use no supply: agreed.
+  Convocation home strategy harass ("hunt and convert"): agreed.
+- Control lasts 120 s; husks have 300 HP. Other starting values as proposed.
