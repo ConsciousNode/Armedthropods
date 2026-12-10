@@ -41,3 +41,7 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
 - **Playtest, v1.0.1 with hotkeys (Kham, 2026-12-10):** building everything he tried, control groups, rally, move
   and unit behaviour all worked. **The enemy AI never attacked** during a long game. Matches the AI-vs-AI timeouts:
   shot 2's AI must reach and attack an enemy base within a stated time, tested against a passive human player.
+- **Idea (Kham): Kham vs Kehai.** Two tabs on Kham's computer over BroadcastChannel; Kham plays one, Kehai drives the
+  other through the browser tools, issuing commands with `queueLocalCommand` and reading only `viewFor(her player)`
+  (no peeking past fog). Kehai's moves cost a tool round trip each (seconds), so shot 2 should add a game-speed
+  setting both peers agree on (e.g. 0.25x-1x) and maybe a "seat" panel that shows a player's own view as text.
