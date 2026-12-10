@@ -94,3 +94,24 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
   need a TURN relay. So: LAN mode in core, internet mode opt-in and labelled as contacting a STUN server.
 - Codes are ~1-3 KB of SDP; compress (e.g. strip to essentials + base64) to keep them pasteable.
 - Test: two headless browsers on one machine connect via pasted codes, play N ticks, hashes match (like X4).
+
+## Fifth faction: the Cordyceps Convocation (Kham, 2026-12-10)
+Kham's idea, as he gave it:
+- A faction that is **exclusively mind control**. No cybernetics at all; only water and minerals.
+- Only basic units of its own: a **worker** and a **simple infantry** (average damage, high armour).
+- Everything else comes from **controlling other factions' units with spores**.
+- It can't build cyber anything, but it can grow **mycelial copies** of fighting units it has controlled (not workers).
+- No production buildings: workers drop **spore colonies** (e.g. "x spore colony") and the unit **fruits** out later,
+  a bit like Zerg larvae, except the colony is the unit-to-be. Its only buildings are the base and its supply
+  mechanic (its pylons / supply depots / farms).
+- **Base upgrades unlock inoculation of advanced (higher-tier) enemy units.**
+
+Open design questions (for Kham, not decided):
+- How it bootstraps early, and how a Convocation mirror match works if there's nothing to infect. One option:
+  neutral wild critters on the map that can be infected.
+- Whether infecting a unit type permanently "learns" it for mycelial copies (a spore library), and whether fungal
+  copies differ from the originals (no cyber parts).
+- What its supply building is (e.g. mycelial mat nodes) and whether colonies must sit on the mat.
+- Counterplay so being mind-controlled feels fair: infection that is slow and visible, a cleanse or antifungal
+  research for the other factions, and maybe a faction that resists it (Carapace armour?).
+- A death mechanic from the real fungus: infected units that die burst and spread spores.
