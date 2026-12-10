@@ -56,6 +56,12 @@ report the number, and a test must check for slot-order bias.
 4. **Bookkeeping.** In full mode T10 runs in worker threads with a 4,200-tick budget. The in-suite T10 loop (3,600
    ticks) only runs in fast mode. Test records' `inputSha256` hashes only the test id and mode, not the inputs.
 
+5. **Every unit in a faction draws the same body.** Each unit in `ARCore.DATA` names its own silhouette
+   (`giant_hornet`, `goliath_birdeater`, ...), but the renderer never reads that field: it draws one body per faction
+   (hive: thorax and abdomen, plus wings if it flies; silk: eight legs; carapace: shell; brine: tread-shell dome, yellow
+   for the slug). Researched augments do show as small coloured overlays (M14). So factions are told apart at a glance
+   (M18), but units within a faction aren't. Added after publishing, when Kham asked about graphics.
+
 ## Reproduce
 ```
 node delivery/shot1/ar-tests.js                    # Neon's suite (reads armedthropods.html beside it)
