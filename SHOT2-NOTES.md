@@ -44,4 +44,7 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
 - **Idea (Kham): Kham vs Kehai.** Two tabs on Kham's computer over BroadcastChannel; Kham plays one, Kehai drives the
   other through the browser tools, issuing commands with `queueLocalCommand` and reading only `viewFor(her player)`
   (no peeking past fog). Kehai's moves cost a tool round trip each (seconds), so shot 2 should add a game-speed
-  setting both peers agree on (e.g. 0.25x-1x) and maybe a "seat" panel that shows a player's own view as text.
+  setting both peers agree on (e.g. 0.25x-1x) and a "seat" panel that shows a player's own view as text.
+  **The seat is an accessibility feature first** (Kham, 2026-12-10): built for screen readers (real text, an ARIA live
+  region for alerts like "under attack", every command reachable from the keyboard), so blind and low-vision players
+  can play. That the AI seat can read it too is the bonus.
