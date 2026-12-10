@@ -82,3 +82,6 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
 - **Choices that matter** (from Kham's favourite part of The Old Republic): mission branches where the harder/meaner
   or kinder option changes the next mission's map, allies or starting forces, with surprising results, not just a
   morality meter. Solo-first: no campaign step may require another player.
+- **Campaign compare mode** (Kham, 2026-12-10, from playing SWTOR across from his brother): two players play the
+  same campaign seed separately, then load each other's campaign record to see where their branches diverged
+  (who lived, which missions they got, what it cost). Opt-in, offline (export/import a small record), never co-op.
