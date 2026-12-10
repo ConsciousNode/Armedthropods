@@ -38,3 +38,6 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
   under the mouse is replaced between mouse-down and mouse-up and the click never lands. Works when paused, and the
   v1.0.1 hotkeys work. Shot 2: rebuild the card only when the selection or what it offers changes, update costs and
   greyed state in place, and test with a real mouse click on a running game (my X5 harness can drive it).
+- **Playtest, v1.0.1 with hotkeys (Kham, 2026-12-10):** building everything he tried, control groups, rally, move
+  and unit behaviour all worked. **The enemy AI never attacked** during a long game. Matches the AI-vs-AI timeouts:
+  shot 2's AI must reach and attack an enemy base within a stated time, tested against a passive human player.
