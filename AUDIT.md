@@ -26,7 +26,7 @@ need a fix.**
   In AI-vs-AI the matrix still shows many timeouts (10-100% per cell): both sides attack, but games often outlast
   the 4,200-tick budget. That's an instrument reading, not a defect.
 - **Slot order:** mirror games decided 24 for slot 0 and 15 for slot 1 (201 timeouts). That's within chance for 39
-  decided games (a fair coin gives 24 or more of 39 about 1 time in 9).
+  decided games (a fair coin gives 24 or more of 39 about 1 time in 10: p = 0.0998, one-sided).
 - **The frame times measure the browser's 60 Hz pacing**, not drawing cost: p50 16.7 ms on two different software
   renderers. It shows the game keeps up at 208 units; it can't show headroom.
 - **My fog probe had to change.** Shot 2 derives a few per-unit details from entity ids, so a run with one fewer
