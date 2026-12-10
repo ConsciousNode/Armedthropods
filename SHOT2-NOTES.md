@@ -75,3 +75,10 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
   **Silk** ambush, traps, defence into counter-push; **Brine** slow start, economy boom, strongest late.
 - The AI strategy library leans toward each faction's home strategy but can play any (so a Hive tech game happens
   sometimes). The T10 matrix is the instrument for whether this lands, never a balance claim.
+
+## Hero units and choice-driven campaigns (Kham, 2026-12-10)
+- **Hero units** (Kham loves the mechanic): one named hero per faction in campaigns (maybe skirmish too), with a
+  signature ability; losing it can fail a mission or cost something carried forward.
+- **Choices that matter** (from Kham's favourite part of The Old Republic): mission branches where the harder/meaner
+  or kinder option changes the next mission's map, allies or starting forces, with surprising results, not just a
+  morality meter. Solo-first: no campaign step may require another player.
