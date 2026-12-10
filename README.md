@@ -33,3 +33,17 @@ Builds are committed as delivered, then audited, then published (patched and lab
 for GitHub Pages.
 
 MIT licence. Made by ConsciousNode SoftWorks: Kham's idea and design, spec by Kehai Interim, built by Gemini Neon.
+
+## About the name
+
+> "I'd meant to say, I've never heard of the book After Man, the name was pure coincidence, but I'm not mad at landing on something so perfect"
+>
+> Kham, 2026-12-10
+
+The subtitle is a coincidence. *After Man: A Zoology of the Future* (1981) is a speculative evolution book by
+the Scottish geologist and palaeontologist Dougal Dixon, about the animals that might live on Earth 50 million years
+after humans are gone. This game is not based on it and has no connection to the book or its author, but it is a
+beautiful book about critters inheriting the world, and we recommend it as reading:
+
+- [After Man on Wikipedia](https://en.wikipedia.org/wiki/After_Man)
+- [Dougal Dixon's website](https://www.dougal-dixon.co.uk)

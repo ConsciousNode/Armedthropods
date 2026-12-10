@@ -85,3 +85,12 @@ Running list of what shot 2 should fix or add, from the shot 1 audit and from pl
 - **Campaign compare mode** (Kham, 2026-12-10, from playing SWTOR across from his brother): two players play the
   same campaign seed separately, then load each other's campaign record to see where their branches diverged
   (who lived, which missions they got, what it cost). Opt-in, offline (export/import a small record), never co-op.
+
+## Serverless multiplayer across machines (Kham, 2026-12-10)
+- Idea: WebRTC data channel with copy-paste signalling ("long code" exchange: host copies an offer code, guest pastes
+  it and copies back an answer code). No game server; lockstep only sends commands, so bandwidth is tiny.
+- Same LAN: works fully offline (no STUN needed). Across the internet: needs a STUN server to find public addresses
+  (free public ones exist, but it's a third party and breaks "offline"), and some home routers (symmetric NAT) also
+  need a TURN relay. So: LAN mode in core, internet mode opt-in and labelled as contacting a STUN server.
+- Codes are ~1-3 KB of SDP; compress (e.g. strip to essentials + base64) to keep them pasteable.
+- Test: two headless browsers on one machine connect via pasted codes, play N ticks, hashes match (like X4).
