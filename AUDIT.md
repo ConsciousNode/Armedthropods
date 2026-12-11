@@ -1,3 +1,42 @@
+# AUDIT 4: Armedthropods shot 4
+
+Kehai Interim, 2026-12-10. Spec: `specs/v4/PROMPT.md` (a fix-only shot from AUDIT 3); preregistration:
+`PREREG-v4.md` (both committed before the build existed). Delivery: `delivery/shot4/` (committed as delivered,
+7081e39). All 10 files match the zip's MANIFEST; the separately attached HTML is again the same file minus its final
+newline (619,547 vs 619,548 bytes).
+
+**Verdict: complete on all seven preregistered points. Published unpatched as `index.html` (shot 4; shot 3 kept in
+`versions/`). No findings that need a fix.**
+
+## Preregistered checks
+| # | check | result |
+|---|---|---|
+| 1 | Neon's suites reproduce, **full** mode | `ar-tests.js` **40/40 pass, every mutant killed** (Node 22, 84 min 27 s on 2 cores): T26 915/915 outside-measured checks (10 seeds × 3 maps × 5 factions), T42 800/800 games with no early hits (10 seeds × 4 maps), T35 26/30 mirrors grow copies; every record carries `mode: "full"`. Fast mode also reproduces: 40/40, test details identical to the delivered file. `browser-tests.js`: T23, T24 pass; **T39 runs and passes here** (396-character codes with candidates, 3,000 ticks, 60/60 hashes), so F18's skip only applies where there's no network |
+| 2 | F11 (X16) | 30 rejected colony orders while broke: generation 0, lock kept, no colonies (shot 3: generation 20, lock lifted). Control with money: generation 8 = 8 copies grown |
+| 3 | F12 (X11b, seeds T42 never used: 63000-63002, `silicon_quad`) | turtle and timing, all 5 factions: 0 of 30 games hit the passive player before tick 4,200. The shot 3 seeds that showed the bug (61000-61002): Convocation 0 of 6 now. X11 still holds: rush 803-2,527, tech arrives with tier 3, boom 16 workers vs rush 8; Convocation turtle now first arrives 6,318-8,727 and timing 5,298-7,782 |
+| 4 | F13 | the delivered REPORT.md and both regenerated reports (fast and full) contain no `undefined`, `NaN` or `[object Object]` (shot 3: 51) |
+| 5 | F15 | full-mode matrix: 63 of 270 games time out (23%; shot 3: 574 of 600). Games that end take a median 7.9 min |
+| 6 | F17 (X17, real browser, 75 s, no orders) | shot 3: 5 "Supply cap reached" toasts at 4/12 supply, each while the AI sat at 9/12, which matches Neon's cause (the AI's rejection leaking into a shared field). Shot 4: 0 toasts. The player's own rejections still show ("Not enough resources") |
+| 7 | Everything from shot 3 | X1 (Node vs Chrome, 100 checkpoints), X2 (fog probe, 6,000 ticks; cheat control diverges at tick 6), X3, X4 (two tabs, then "Resynced at tick 900"), X5, X6a-e, X7 (604/1000, 92/1000, immunes 0, gates), X7b (one catch per type), X8 (no cyber), X9 (timer and burst with a real mouse), X10 (seat fog), X12 (40/40 DATA changes vs shot 2), X13 (compare), X14 (two Chromes over WebRTC, "Resynced at tick 440"): all pass |
+
+## Notes (no action needed)
+- The matrix is now an instrument: with 18,000 ticks most games end. In the full run the second-listed faction of
+  each pair won 136 games to the first-listed 71. That's raw data, not a balance claim; the pairs are listed in a
+  fixed faction order, so it says more about matchups than about slots.
+- The harass signature is the one I can't check from outside: "units near the base" mixes raids with later waves.
+  T26 measures it inside its own rules.
+
+## Reproduce
+```
+node delivery/shot4/ar-tests.js delivery/shot4/armedthropods.html          # full mode, ~85 min on 2 cores
+node delivery/shot4/ar-tests.js delivery/shot4/armedthropods.html --fast   # ~5 min
+node audit/x16-rejected-colony.js index.html
+SEEDS=63000,63001,63002 FACS=convocation,hive,silk,carapace,brine NORUSH=1 node audit/x11b-early.js index.html
+node audit/x17-stray-toast.js index.html                                    # needs google-chrome
+```
+
+---
+
 # AUDIT 3: Armedthropods shot 3
 
 Kehai Interim, 2026-12-10. Spec: `specs/v3/PROMPT.md`; preregistration: `PREREG-v3.md` (both committed before the

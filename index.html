@@ -461,7 +461,7 @@ select, input[type="text"], input[type="number"], textarea {
 // ============================================================================
 
 const CONSTANTS = Object.freeze({
-  VERSION: '3.0.0-shot3', // v1.0.1 patch preserved (FOOTPRINT_REACH, _footGap, unique hotkeys)
+  VERSION: '4.0.0-shot4', // v1.0.1 patch preserved (FOOTPRINT_REACH, _footGap, unique hotkeys)
   TICK_HZ: 15,
   CELL_SIZE: 1,
   SQRT2: Math.sqrt(2),
@@ -518,7 +518,8 @@ const CONSTANTS = Object.freeze({
   HUSK_ARMOR: 3,                 // starting value: Chitinous Husk armor
   HUSK_SUPPLY_HALVES: 1,         // starting value: 0.5 supply each (1 half-unit), 2 husks per colony
   HUSK_PER_COLONY: 2,            // starting value: pair of husks grown per colony
-  WILD_CRITTERS_PER_MAP: 9,      // starting value: seeded neutral wild critters placed per skirmish map
+  WILD_CRITTERS_PER_MAP: 9,
+  HUNT_ENEMY_CLEARANCE: 14,      // starting value: min cells Convocation hunt parties keep from enemy buildings before first wave (F12)      // starting value: seeded neutral wild critters placed per skirmish map
 
   // Combat (M23, F7)
   MIN_DAMAGE: 1,
@@ -3738,6 +3739,8 @@ class Game {
     this._pendingInfections = [];
     this._winner = null;
     this.lastRejectReason = '';
+    this.lastRejectByPlayer = [];
+    this._currentCmdPlayer = -1;
     this.missionState = { objectives: [], dialogue: [] };
 
     const pConfigs = cfg.players || (missionDef ? missionDef.players : [
@@ -3752,6 +3755,7 @@ class Game {
     for (let i = 0; i < pConfigs.length; i++) {
       const pc = pConfigs[i];
       const fId = DATA.factions[pc.faction] ? pc.faction : 'hive';
+      this.lastRejectByPlayer.push('');
       this.players.push({
         index: i,
         faction: fId,
@@ -4170,11 +4174,18 @@ class Game {
 
   _reject(reason) {
     this.lastRejectReason = reason;
+    if (this._currentCmdPlayer >= 0 && this._currentCmdPlayer < this.lastRejectByPlayer.length) {
+      this.lastRejectByPlayer[this._currentCmdPlayer] = reason;
+    }
     return false;
   }
 
   _applyCommand(playerIndex, cmd) {
+    this._currentCmdPlayer = playerIndex;
     this.lastRejectReason = '';
+    if (playerIndex >= 0 && playerIndex < this.lastRejectByPlayer.length) {
+      this.lastRejectByPlayer[playerIndex] = '';
+    }
     const p = this.players[playerIndex];
     if (!p || p.defeated) return this._reject('Player defeated');
     const f = DATA.factions[p.faction];
@@ -4513,6 +4524,9 @@ class Game {
     let count = 1;
     let supplyHalves = uDef.supplyHalves !== undefined ? uDef.supplyHalves : Math.round((uDef.supply || 1) * 2);
 
+    let libToCommit = null;
+    let nextLibGen = 0;
+    let liftLock = false;
     if (targetType === 'conv_infantry') {
       cost = { minerals: uDef.cost.minerals, cybers: 0, moisture: uDef.cost.moisture };
       buildTime = uDef.buildTime;
@@ -4537,26 +4551,35 @@ class Game {
         moisture: Math.floor((uDef.cost.moisture || 0) * CONSTANTS.COPY_COST_PCT / 100)
       };
       buildTime = Math.max(15, Math.floor((uDef.buildTime || 150) * CONSTANTS.COPY_TIME_PCT / 100));
+      libToCommit = lib;
       if (lib.gen + 1 >= H) {
-        lib.gen = H;
+        nextLibGen = H;
         produces = 'conv_husk';
         gen = H;
         count = CONSTANTS.HUSK_PER_COLONY;
         supplyHalves = CONSTANTS.HUSK_SUPPLY_HALVES * CONSTANTS.HUSK_PER_COLONY;
       } else {
-        lib.gen++;
+        nextLibGen = lib.gen + 1;
         produces = targetType;
-        gen = lib.gen;
+        gen = nextLibGen;
         count = 1;
-        if (lib.gen >= Math.floor(H / 2) && p.infectionLocks[targetType] && p.infectionLocks[targetType].activeEntityId === null) {
-          delete p.infectionLocks[targetType];
+        if (nextLibGen >= Math.floor(H / 2) && p.infectionLocks[targetType] && p.infectionLocks[targetType].activeEntityId === null) {
+          liftLock = true;
         }
       }
-      worker.workerLibrary[targetType] = lib.gen;
     }
 
+    // F11: Check cost and supply BEFORE mutating library generation, type locks, or worker library!
     if (!this._canAfford(p, cost)) return this._reject('Not enough resources');
     if (p.supplyUsedHalves + supplyHalves > p.supplyCapHalves) return this._reject('Supply cap reached');
+
+    if (libToCommit) {
+      libToCommit.gen = nextLibGen;
+      if (liftLock && p.infectionLocks[targetType] && p.infectionLocks[targetType].activeEntityId === null) {
+        delete p.infectionLocks[targetType];
+      }
+      worker.workerLibrary[targetType] = libToCommit.gen;
+    }
 
     this._deduct(p, cost);
     const col = this._spawnEntity(playerIndex, 'conv_colony', 'building', bx + 0.5, by + 0.5, false);
@@ -6409,9 +6432,13 @@ function runAITick(view, aiState, difficulty, aiSeed) {
     } else {
       enemies.push(e);
       if (e.kind === 'unit' && DATA.units[e.type].isWorker) enemyWorkers.push(e);
-      if (e.kind === 'building' && DATA.buildings[e.type].role === 'defense') {
-        if (!aiState.seenEnemyTurrets) aiState.seenEnemyTurrets = {};
-        aiState.seenEnemyTurrets[e.id] = true;
+      if (e.kind === 'building') {
+        if (!aiState.seenEnemyBuildings) aiState.seenEnemyBuildings = {};
+        aiState.seenEnemyBuildings[e.id] = { x: e.x, y: e.y };
+        if (DATA.buildings[e.type].role === 'defense') {
+          if (!aiState.seenEnemyTurrets) aiState.seenEnemyTurrets = {};
+          aiState.seenEnemyTurrets[e.id] = true;
+        }
       }
     }
   }
@@ -6833,26 +6860,59 @@ function runAITick(view, aiState, difficulty, aiSeed) {
     }
   }
 
-  // 9. Scouting & Convocation Critter Hunting
-  if (aiState.strategy === 'rush' || aiState.strategy === 'harass' || p.faction === 'convocation') {
-    // Send 1 scout early to reveal enemy base/turrets (enables A3 fog-strict adaptation!)
+  // 9. Scouting & Convocation Critter Hunting (F12: enforce HUNT_ENEMY_CLEARANCE before first wave)
+  const clearance = CONSTANTS.HUNT_ENEMY_CLEARANCE || 14;
+  const clearance2 = clearance * clearance;
+  const seenEB = aiState.seenEnemyBuildings ? Object.values(aiState.seenEnemyBuildings) : [];
+  const nearEnemyBase = (px, py) => {
+    for (let i = 0; i < seenEB.length; i++) {
+      if (dist2(px, py, seenEB[i].x, seenEB[i].y) < clearance2) return true;
+    }
+    for (let i = 0; i < otherStarts.length; i++) {
+      if (dist2(px, py, otherStarts[i].x, otherStarts[i].y) < clearance2) return true;
+    }
+    return false;
+  };
+
+  if (aiState.strategy === 'rush' || aiState.strategy === 'harass') {
+    // Send 1 scout early to reveal enemy base/turrets (enables A3 fog-strict adaptation; never for turtle/timing/boom/tech!)
     if (!aiState.scouted && view.tick >= 600 && myCombat.length >= 1) {
       aiState.scouted = true;
       cmds.push({ t: 'move', ids: [myCombat[0].id], x: targetStart.x, y: targetStart.y, queue: false });
     }
   }
 
-  // Convocation early wild-critter hunt (V11, T35: catch critters to populate sporeLibrary!)
+  // F12: Before first wave on turtle/timing/boom/tech, recall any unit that drifted past HUNT_ENEMY_CLEARANCE
+  const holdingStrategy = (aiState.strategy === 'turtle' || aiState.strategy === 'timing' || aiState.strategy === 'boom' || aiState.strategy === 'tech');
+  if (p.faction === 'convocation' && holdingStrategy && (aiState.waveCount || 0) === 0 && !baseThreat) {
+    const overextended = [];
+    for (let i = 0; i < myCombat.length; i++) {
+      if (nearEnemyBase(myCombat[i].x, myCombat[i].y)) overextended.push(myCombat[i].id);
+    }
+    if (overextended.length > 0) {
+      cmds.push({ t: 'move', ids: overextended, x: rallyX, y: rallyY, queue: false });
+    }
+  }
+
+  // Convocation early wild-critter hunt (V11, T35, F12: hunt only wild critters outside HUNT_ENEMY_CLEARANCE)
   if (p.faction === 'convocation' && Object.keys(p.sporeLibrary || {}).length < 2 && (aiState.strategy !== 'timing' || view.tick < aiState.plannedTimingTick - 900)) {
     const idleStalkers = myCombat.filter((u) => u.type === 'conv_infantry' && u.order === 'idle');
     if (idleStalkers.length >= 1) {
-      if (wildCritters.length > 0) {
-        const wc = wildCritters[0];
+      const safeCritters = ((aiState.waveCount || 0) === 0 && holdingStrategy)
+        ? wildCritters.filter((wc) => !nearEnemyBase(wc.x, wc.y))
+        : wildCritters;
+      if (safeCritters.length > 0) {
+        const wc = safeCritters[0];
         cmds.push({ t: 'attack', ids: [idleStalkers[0].id], targetId: wc.id, queue: false });
       } else if (view.tick % 180 < cfg.thinkInterval * 2) {
-        const huntX = 12 + randInt(view.width - 24);
-        const huntY = 12 + randInt(view.height - 24);
-        cmds.push({ t: 'attack_move', ids: [idleStalkers[0].id], x: huntX, y: huntY, queue: false });
+        for (let tries = 0; tries < 8; tries++) {
+          const huntX = 10 + randInt(view.width - 20);
+          const huntY = 10 + randInt(view.height - 20);
+          if (!holdingStrategy || (aiState.waveCount || 0) > 0 || !nearEnemyBase(huntX, huntY)) {
+            cmds.push({ t: 'move', ids: [idleStalkers[0].id], x: huntX, y: huntY, queue: false });
+            break;
+          }
+        }
       }
     }
   }
@@ -6912,20 +6972,20 @@ function runAITick(view, aiState, difficulty, aiSeed) {
       minWave = 3;
     } else if (aiState.strategy === 'tech') {
       if (waveNum === 0) {
-        canLaunch = hasTier3 && researchCount >= 2 && nearRallyUnits.length >= 4;
+        canLaunch = view.tick >= strat.firstWaveTick && hasTier3 && researchCount >= 2 && nearRallyUnits.length >= 4;
       } else {
         canLaunch = nearRallyUnits.length >= 5;
       }
     } else if (aiState.strategy === 'turtle') {
       const defReady = p.faction === 'convocation' ? ((bCounts.conv_node || 0) >= 3) : (completedDefenseCount >= 3);
       if (waveNum === 0) {
-        canLaunch = view.tick >= 6000 && defReady && nearRallyUnits.length >= 5;
+        canLaunch = view.tick >= strat.firstWaveTick && defReady && nearRallyUnits.length >= 5;
       } else {
         canLaunch = hasTier3 && researchCount >= 1 && nearRallyUnits.length >= 6;
       }
     } else if (aiState.strategy === 'boom') {
       if (waveNum === 0) {
-        canLaunch = view.tick >= 5600 && nearRallyUnits.length >= 6;
+        canLaunch = view.tick >= strat.firstWaveTick && nearRallyUnits.length >= 6;
       } else {
         canLaunch = hasTier3 && researchCount >= 1 && nearRallyUnits.length >= 7;
       }
@@ -8415,7 +8475,7 @@ if (typeof globalThis !== 'undefined') {
       const factions = ['hive', 'silk', 'carapace', 'brine', 'convocation'];
       const maps2p = ['scrap_basin', 'condenser_flats', 'circuit_canyon'];
       const gamesPerPairMap = fast ? 2 : 6;
-      const tickBudget = fast ? 1200 : 3600; // 240s (4m) at 15 Hz
+      const tickBudget = fast ? 1200 : 18000; // F15: 20 min (18,000 ticks) at 15 Hz in full mode
 
       if (opts.precomputedMatrix) {
         matrixGames = opts.precomputedMatrix;
@@ -8449,7 +8509,7 @@ if (typeof globalThis !== 'undefined') {
                 const strat1 = g.aiStates[1] ? (g.aiStates[1].initialStrategy || g.aiStates[1].strategy) : null;
                 matrixGames.push({
                   mapId: mapId, factionA: factions[a], factionB: factions[b],
-                  swapped: swapped, seed: seed, ticks: g.tick, outcome: outcome,
+                  swapped: swapped, seed: seed, ticks: g.tick, tickBudget: tickBudget, outcome: outcome,
                   strategyA: swapped ? strat1 : strat0,
                   strategyB: swapped ? strat0 : strat1
                 });
@@ -8961,99 +9021,169 @@ if (typeof globalThis !== 'undefined') {
         'always rush', !mut.ok);
     }
 
-    // ---- T26: Each strategy has its signature (A1, A4) ----
+    // ---- T26: Each strategy has its signature, measured from outside the AI (A1, A4, F16) ----
     {
       const factions = fast ? ['hive', 'convocation'] : ['hive', 'silk', 'carapace', 'brine', 'convocation'];
-      const seeds = fast ? [42, 77] : [42, 77, 105];
+      const maps2p = fast ? ['scrap_basin'] : ['scrap_basin', 'condenser_flats', 'circuit_canyon'];
+      const seeds = fast ? [42, 77] : [42, 77, 105, 131, 163, 197, 223, 251, 281, 311];
+
+      const stepAndObserve = (Core, g, maxTicks, arrivalN) => {
+        const enMain = g.entities.find((e) => e.owner === 1 && e.kind === 'building') || g.map.starts[1];
+        const mx = enMain.x, my = enMain.y;
+        const p1Hp = new Map();
+        for (let i = 0; i < g.entities.length; i++) {
+          const e = g.entities[i];
+          if (e.owner === 1) p1Hp.set(e.id, e.hp);
+        }
+        let firstDamageTick = null;
+        let firstArrivalTick = null;
+        let firstArrivalCount = 0;
+        let peakNearBase = 0;
+        let w54 = 0;
+        let hasTier3AtArrival = false;
+        let researchAtArrival = 0;
+        let defCountAt6200 = 0;
+        for (let t = 1; t <= maxTicks; t++) {
+          g.step();
+          // Measure passive player health loss from game state only
+          if (firstDamageTick === null) {
+            let aliveSeen = 0;
+            for (let i = 0; i < g.entities.length; i++) {
+              const e = g.entities[i];
+              if (e.owner !== 1) continue;
+              const prev = p1Hp.get(e.id);
+              if (prev !== undefined) {
+                aliveSeen++;
+                if (e.hp < prev - 0.001) { firstDamageTick = t; break; }
+              }
+            }
+            if (firstDamageTick === null && aliveSeen < p1Hp.size) firstDamageTick = t;
+          }
+          // Measure combat unit arrival within 10 cells of enemy main building
+          let nearBase = 0;
+          for (let i = 0; i < g.entities.length; i++) {
+            const e = g.entities[i];
+            if (e.owner !== 0 || e.kind !== 'unit' || e.hp <= 0) continue;
+            if (Core.DATA.units[e.type].isWorker) continue;
+            const dx = e.x - mx, dy = e.y - my;
+            if (dx * dx + dy * dy <= 100) nearBase++;
+          }
+          if (nearBase > peakNearBase) peakNearBase = nearBase;
+          if (firstArrivalTick === null && nearBase >= (arrivalN || 3)) {
+            firstArrivalTick = t;
+            firstArrivalCount = nearBase;
+            hasTier3AtArrival = g.entities.some((e) => e.owner === 0 && e.hp > 0 && ((e.kind === 'building' && e.completed && (Core.DATA.buildings[e.type].tier || 1) >= 3) || (e.kind === 'unit' && (Core.DATA.units[e.type].tier || 1) >= 3)));
+            researchAtArrival = Object.keys(g.players[0].research || {}).length;
+          }
+          if (t === 5400) {
+            w54 = g.entities.filter((e) => e.owner === 0 && e.kind === 'unit' && Core.DATA.units[e.type].isWorker && e.hp > 0).length;
+          }
+          if (t === 6200) {
+            defCountAt6200 = g.players[0].faction === 'convocation'
+              ? g.entities.filter((e) => e.owner === 0 && e.type === 'conv_node' && e.completed && e.hp > 0).length
+              : g.entities.filter((e) => e.owner === 0 && e.kind === 'building' && e.completed && e.hp > 0 && Core.DATA.buildings[e.type].role === 'defense').length;
+          }
+          if (g.winner() !== null) {
+            if (w54 === 0) w54 = g.entities.filter((e) => e.owner === 0 && e.kind === 'unit' && Core.DATA.units[e.type].isWorker && e.hp > 0).length;
+            break;
+          }
+        }
+        const finalHasTier3 = hasTier3AtArrival || g.entities.some((e) => e.owner === 0 && e.hp > 0 && ((e.kind === 'building' && e.completed && (Core.DATA.buildings[e.type].tier || 1) >= 3) || (e.kind === 'unit' && (Core.DATA.units[e.type].tier || 1) >= 3)));
+        const finalResearch = Math.max(researchAtArrival, Object.keys(g.players[0].research || {}).length);
+        const finalDef = Math.max(defCountAt6200, g.players[0].faction === 'convocation'
+          ? g.entities.filter((e) => e.owner === 0 && e.type === 'conv_node' && e.completed && e.hp > 0).length
+          : g.entities.filter((e) => e.owner === 0 && e.kind === 'building' && e.completed && e.hp > 0 && Core.DATA.buildings[e.type].role === 'defense').length);
+        return { firstDamageTick, firstArrivalTick, firstArrivalCount, peakNearBase, w54, hasTier3: finalHasTier3, researchCount: finalResearch, defCount: finalDef };
+      };
+
       const runT26 = (Core) => {
         let checks = 0, passed = 0;
         const fails = [];
-        for (let fi = 0; fi < factions.length; fi++) {
-          const fac = factions[fi];
-          const rushWorkers = [];
-          const boomWorkers = [];
-          for (let si = 0; si < seeds.length; si++) {
-            const sd = seeds[si];
-            {
-              const g = new Core.Game({ seed: sd, mapId: 'scrap_basin', players: [{ faction: fac, ai: 'normal', forcedStrategy: 'rush' }, { faction: 'carapace', ai: null }] });
-              let w54 = 0;
-              for (let t = 1; t <= 5400; t++) {
-                g.step();
-                if (t === 5400 || g.winner() !== null) {
-                  w54 = g.entities.filter((e) => e.owner === 0 && e.kind === 'unit' && Core.DATA.units[e.type].isWorker && e.hp > 0).length;
-                  if (g.winner() !== null) break;
-                }
+        const S = Core.CONSTANTS.AI_STRATEGIES;
+        const boomMinTick = S.boom.firstWaveTick;
+        const techMinTick = S.tech.firstWaveTick;
+        const turtleMinTick = S.turtle.firstWaveTick;
+        const timingMinTick = S.timing.timingMinTick || S.timing.firstWaveTick;
+
+        for (let mi = 0; mi < maps2p.length; mi++) {
+          const mapId = maps2p[mi];
+          for (let fi = 0; fi < factions.length; fi++) {
+            const fac = factions[fi];
+            const rushWorkers = [];
+            const boomWorkers = [];
+            for (let si = 0; si < seeds.length; si++) {
+              const sd = seeds[si];
+              // 1. rush: arrives or deals damage early (< 3600)
+              {
+                const g = new Core.Game({ seed: sd, mapId: mapId, players: [{ faction: fac, ai: 'normal', forcedStrategy: 'rush' }, { faction: 'carapace', ai: null }] });
+                const obs = stepAndObserve(Core, g, 5400, 3);
+                rushWorkers.push(obs.w54);
+                checks++;
+                if ((obs.firstArrivalTick !== null && obs.firstArrivalTick < 3600) || (obs.firstDamageTick !== null && obs.firstDamageTick < 3600)) passed++;
+                else fails.push(fac + ':rush:' + mapId + ':' + sd + '(arr=' + obs.firstArrivalTick + ',dmg=' + obs.firstDamageTick + ')');
               }
-              rushWorkers.push(w54);
-              const w1 = g.aiStates[0].waveLog[0];
-              checks++;
-              if (w1 && w1.tick < 2700 && w1.count >= 3) passed++;
-              else fails.push(fac + ':rush:' + sd);
-            }
-            {
-              const g = new Core.Game({ seed: sd, mapId: 'scrap_basin', players: [{ faction: fac, ai: 'normal', forcedStrategy: 'boom' }, { faction: 'carapace', ai: null }] });
-              let w54 = 0;
-              for (let t = 1; t <= 6200; t++) {
-                g.step();
-                if (t === 5400) w54 = g.entities.filter((e) => e.owner === 0 && e.kind === 'unit' && Core.DATA.units[e.type].isWorker && e.hp > 0).length;
-                if (g.winner() !== null) break;
+              // 2. boom: no passive damage before boomMinTick
+              {
+                const g = new Core.Game({ seed: sd, mapId: mapId, players: [{ faction: fac, ai: 'normal', forcedStrategy: 'boom' }, { faction: 'carapace', ai: null }] });
+                const obs = stepAndObserve(Core, g, 6000, 3);
+                boomWorkers.push(obs.w54);
+                checks++;
+                if (obs.firstDamageTick === null || obs.firstDamageTick >= boomMinTick) passed++;
+                else fails.push(fac + ':boomEarlyDmg:' + mapId + ':' + sd + '@' + obs.firstDamageTick);
               }
-              boomWorkers.push(w54);
+              // 3. tech: no passive damage before techMinTick, and reaches Tier 3 + >=2 research
+              {
+                const g = new Core.Game({ seed: sd, mapId: mapId, players: [{ faction: fac, ai: 'normal', forcedStrategy: 'tech' }, { faction: 'carapace', ai: null }] });
+                const obs = stepAndObserve(Core, g, 9500, 3);
+                checks++;
+                const noEarly = (obs.firstDamageTick === null || obs.firstDamageTick >= techMinTick);
+                if (noEarly && obs.hasTier3 && obs.researchCount >= 2) passed++;
+                else fails.push(fac + ':tech:' + mapId + ':' + sd + '(dmg=' + obs.firstDamageTick + ',t3=' + obs.hasTier3 + ',res=' + obs.researchCount + ')');
+              }
+              // 4. turtle: no passive damage before turtleMinTick, and builds >= 3 defenses
+              {
+                const g = new Core.Game({ seed: sd, mapId: mapId, players: [{ faction: fac, ai: 'normal', forcedStrategy: 'turtle' }, { faction: 'carapace', ai: null }] });
+                const obs = stepAndObserve(Core, g, 7200, 3);
+                checks++;
+                const noEarly = (obs.firstDamageTick === null || obs.firstDamageTick >= turtleMinTick);
+                if (noEarly && obs.defCount >= 3) passed++;
+                else fails.push(fac + ':turtle:' + mapId + ':' + sd + '(dmg=' + obs.firstDamageTick + ',def=' + obs.defCount + ')');
+              }
+              // 5. harass: deals damage or arrives by 5400 with small raiding party
+              {
+                const g = new Core.Game({ seed: sd, mapId: mapId, players: [{ faction: fac, ai: 'normal', forcedStrategy: 'harass' }, { faction: 'carapace', ai: null }] });
+                const obs = stepAndObserve(Core, g, 5400, 2);
+                checks++;
+                if ((obs.firstDamageTick !== null || obs.firstArrivalTick !== null) && obs.firstArrivalCount <= 8) passed++;
+                else fails.push(fac + ':harass:' + mapId + ':' + sd + '(dmg=' + obs.firstDamageTick + ',arr=' + obs.firstArrivalTick + ',cnt=' + obs.firstArrivalCount + ')');
+              }
+              // 6. timing: no passive damage before timingMinTick, arrives/attacks by 7800
+              {
+                const g = new Core.Game({ seed: sd, mapId: mapId, players: [{ faction: fac, ai: 'normal', forcedStrategy: 'timing' }, { faction: 'carapace', ai: null }] });
+                const obs = stepAndObserve(Core, g, 7800, 3);
+                checks++;
+                const noEarly = (obs.firstDamageTick === null || obs.firstDamageTick >= timingMinTick);
+                if (noEarly && (obs.firstDamageTick !== null || obs.firstArrivalTick !== null)) passed++;
+                else fails.push(fac + ':timing:' + mapId + ':' + sd + '(dmg=' + obs.firstDamageTick + ',arr=' + obs.firstArrivalTick + ')');
+              }
             }
-            {
-              const g = new Core.Game({ seed: sd, mapId: 'scrap_basin', players: [{ faction: fac, ai: 'normal', forcedStrategy: 'tech' }, { faction: 'carapace', ai: null }] });
-              for (let t = 1; t <= 9500; t++) { g.step(); if (g.aiStates[0].waveLog.length >= 1 || g.winner() !== null) break; }
-              const w1 = g.aiStates[0].waveLog[0];
-              checks++;
-              if (w1 && w1.hasTier3 && w1.researchCount >= 2) passed++;
-              else fails.push(fac + ':tech:' + sd);
-            }
-            {
-              const g = new Core.Game({ seed: sd, mapId: 'scrap_basin', players: [{ faction: fac, ai: 'normal', forcedStrategy: 'turtle' }, { faction: 'carapace', ai: null }] });
-              for (let t = 1; t <= 7200; t++) { g.step(); if (g.aiStates[0].waveLog.length >= 1 || g.winner() !== null) break; }
-              const w1 = g.aiStates[0].waveLog[0];
-              const defOk = fac === 'convocation'
-                ? g.entities.filter((e) => e.owner === 0 && e.type === 'conv_node' && e.completed && e.hp > 0).length >= 3
-                : (w1 && w1.defenseCount >= 3);
-              checks++;
-              if (w1 && w1.tick >= 6000 && defOk) passed++;
-              else fails.push(fac + ':turtle:' + sd);
-            }
-            {
-              const g = new Core.Game({ seed: sd, mapId: 'scrap_basin', players: [{ faction: fac, ai: 'normal', forcedStrategy: 'harass' }, { faction: 'carapace', ai: null }] });
-              for (let t = 1; t <= 5400; t++) { g.step(); if (g.winner() !== null) break; }
-              const ai = g.aiStates[0];
-              const ratio = ai.harassOrders > 0 ? (ai.harassWorkerOrders / ai.harassOrders) : 0;
-              const maxGroup = ai.waveLog.reduce((m, w) => Math.max(m, w.isHarass ? w.count : 0), 0);
-              checks++;
-              if (ai.harassOrders > 0 && ratio >= 0.6 && maxGroup <= 6) passed++;
-              else fails.push(fac + ':harass:' + sd);
-            }
-            {
-              const g = new Core.Game({ seed: sd, mapId: 'scrap_basin', players: [{ faction: fac, ai: 'normal', forcedStrategy: 'timing' }, { faction: 'carapace', ai: null }] });
-              for (let t = 1; t <= 7200; t++) { g.step(); if (g.aiStates[0].waveLog.length >= 1 || g.winner() !== null) break; }
-              const ai = g.aiStates[0];
-              const w1 = ai.waveLog[0];
-              checks++;
-              if (w1 && w1.tick >= ai.plannedTimingTick && w1.tick <= ai.plannedTimingTick + 300 && w1.count >= Core.CONSTANTS.TIMING_MIN_WAVE) passed++;
-              else fails.push(fac + ':timing:' + sd);
-            }
+            const med = (arr) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+            checks++;
+            if (med(boomWorkers) >= med(rushWorkers) * 1.3) passed++;
+            else fails.push(fac + ':boomMedian:' + mapId + '(' + med(boomWorkers) + ' vs ' + med(rushWorkers) + ')');
           }
-          const med = (arr) => { const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
-          checks++;
-          if (med(boomWorkers) >= med(rushWorkers) * 1.3) passed++;
-          else fails.push(fac + ':boomMedian(' + med(boomWorkers) + ' vs ' + med(rushWorkers) + ')');
         }
         return { ok: passed === checks, passed, checks, fails };
       };
       const base = runT26(ARCore);
       const mutSrc = coreSrc.replace(
-        "canLaunch = hasTier3 && researchCount >= 2 && nearRallyUnits.length >= 4;",
+        "canLaunch = view.tick >= strat.firstWaveTick && hasTier3 && researchCount >= 2 && nearRallyUnits.length >= 4;",
         "canLaunch = nearRallyUnits.length >= 2;"
       );
       const mut = runT26(loadCoreFromSource(mutSrc));
-      record('T26', 'Each of 6 AI strategies meets its signature (A1, A4)', base.ok,
-        base.passed + '/' + base.checks + ' signature checks' + (base.fails.length ? (' fails=' + base.fails.slice(0, 5).join(',')) : ''),
+      const modeTag = fast ? ' [FAST: 2 seeds x 1 map x 2 factions; full=10x3x5]' : ' [FULL: 10 seeds x 3 maps x 5 factions]';
+      record('T26', 'Each of 6 AI strategies meets its signature, measured from outside (A1, A4, F16)', base.ok,
+        base.passed + '/' + base.checks + ' outside-measured checks' + modeTag + (base.fails.length ? (' fails=' + base.fails.slice(0, 5).join(',')) : ''),
         'tech attacks before teching', !mut.ok);
     }
 
@@ -9349,7 +9479,7 @@ if (typeof globalThis !== 'undefined') {
         return { ok: farRejected && placed1 && statsMatch && huskOk, farRejected, statsMatch, huskCount: husks.length, gen: g.players[0].sporeLibrary.hive_ant.gen };
       };
       const base = runT32(ARCore);
-      const mutSrc = coreSrc.replace('lib.gen++;', '// mutant: gen never increments');
+      const mutSrc = coreSrc.replace('libToCommit.gen = nextLibGen;', '// mutant: gen never increments');
       const mut = runT32(loadCoreFromSource(mutSrc));
       record('T32', 'Xerox copy decay, 2x 0.5-supply husks & worker library refresh (V8, V9)', base.ok,
         'farRejected=' + base.farRejected + ' statsMatch=' + base.statsMatch + ' husks=' + base.huskCount,
@@ -9649,6 +9779,270 @@ if (typeof globalThis !== 'undefined') {
       }
     }
 
+    // ---- T41: Rejected commands change nothing (F11) ----
+    {
+      const runT41 = (Core) => {
+        const fails = [];
+        // Helper to set up a Convocation game with a print in sporeLibrary
+        const makeConv = () => {
+          const g = new Core.Game({
+            seed: 41001, mapId: 'scrap_basin',
+            players: [{ faction: 'convocation', ai: null }, { faction: 'hive', ai: null }]
+          });
+          const p0 = g.players[0];
+          const w0 = g.entities.find((e) => e.owner === 0 && e.kind === 'unit' && Core.DATA.units[e.type].isWorker);
+          const heart = g.entities.find((e) => e.owner === 0 && e.type === 'conv_core');
+          p0.sporeLibrary.hive_infantry = { gen: 0, tier: 1 };
+          p0.infectionLocks.hive_infantry = { activeEntityId: null, startedTick: 0 };
+          w0.workerLibrary.hive_infantry = 0;
+          return { g, p0, w0, heart };
+        };
+
+        // 1. place_colony rejected: no money, 30 spammed orders must leave gen===0, lock intact, stateHash identical
+        {
+          const { g, p0, w0, heart } = makeConv();
+          p0.minerals = 0; p0.cybers = 0; p0.moisture = 0;
+          const h0 = g.stateHash();
+          for (let i = 0; i < 30; i++) {
+            const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
+            if (ok) fails.push('place_colony_no_money_accepted');
+          }
+          const h1 = g.stateHash();
+          const cols = g.entities.filter((e) => e.owner === 0 && e.type === 'conv_colony').length;
+          if (h0 !== h1) fails.push('place_colony_no_money_hash_changed');
+          if (p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_no_money_gen=' + p0.sporeLibrary.hive_infantry.gen);
+          if (!p0.infectionLocks.hive_infantry) fails.push('place_colony_no_money_lock_lifted');
+          if (cols !== 0) fails.push('place_colony_no_money_colonies=' + cols);
+        }
+
+        // 2. place_colony rejected: no supply
+        {
+          const { g, p0, w0, heart } = makeConv();
+          p0.minerals = 5000; p0.moisture = 5000;
+          p0.supplyUsedHalves = p0.supplyCapHalves;
+          const h0 = g.stateHash();
+          const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
+          const h1 = g.stateHash();
+          if (ok || h0 !== h1 || p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_no_supply');
+        }
+
+        // 3. place_colony rejected: off the mat
+        {
+          const { g, p0, w0 } = makeConv();
+          p0.minerals = 5000; p0.moisture = 5000;
+          const h0 = g.stateHash();
+          const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(g.map.width / 2), y: Math.floor(g.map.height / 2) });
+          const h1 = g.stateHash();
+          if (ok || h0 !== h1 || p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_off_mat');
+        }
+
+        // 4. place_colony rejected: print not in worker's library
+        {
+          const { g, p0, w0, heart } = makeConv();
+          p0.minerals = 5000; p0.moisture = 5000;
+          delete w0.workerLibrary.hive_infantry;
+          const h0 = g.stateHash();
+          const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
+          const h1 = g.stateHash();
+          if (ok || h0 !== h1 || p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_not_in_worker_lib');
+        }
+
+        // 5. build, train, research rejected (Hive, no money / no supply)
+        {
+          const g = new Core.Game({
+            seed: 41002, mapId: 'scrap_basin',
+            players: [{ faction: 'hive', ai: null }, { faction: 'silk', ai: null }]
+          });
+          const p0 = g.players[0];
+          const w0 = g.entities.find((e) => e.owner === 0 && e.kind === 'unit' && Core.DATA.units[e.type].isWorker);
+          const hq = g.entities.find((e) => e.owner === 0 && e.kind === 'building');
+          p0.minerals = 0; p0.cybers = 0; p0.moisture = 0;
+
+          let h0 = g.stateHash();
+          let ok = g.issueCommand(0, { t: 'build', workerId: w0.id, buildingType: 'hive_barracks', x: Math.floor(hq.x) + 4, y: Math.floor(hq.y) });
+          if (ok || g.stateHash() !== h0) fails.push('build_rejected_mutated');
+
+          h0 = g.stateHash();
+          ok = g.issueCommand(0, { t: 'train', buildingId: hq.id, unitType: 'hive_worker' });
+          if (ok || g.stateHash() !== h0) fails.push('train_rejected_mutated');
+
+          h0 = g.stateHash();
+          ok = g.issueCommand(0, { t: 'research', buildingId: hq.id, researchId: 'hive_mandibles' });
+          if (ok || g.stateHash() !== h0) fails.push('research_rejected_mutated');
+        }
+
+        return { ok: fails.length === 0, fails };
+      };
+      const base = runT41(ARCore);
+      // Mutant: Shot 3 order of operations (mutate lib.gen & infectionLocks BEFORE cost & supply check)
+      const mutNeedle = `    // F11: Check cost and supply BEFORE mutating library generation, type locks, or worker library!
+    if (!this._canAfford(p, cost)) return this._reject('Not enough resources');
+    if (p.supplyUsedHalves + supplyHalves > p.supplyCapHalves) return this._reject('Supply cap reached');
+
+    if (libToCommit) {
+      libToCommit.gen = nextLibGen;
+      if (liftLock && p.infectionLocks[targetType] && p.infectionLocks[targetType].activeEntityId === null) {
+        delete p.infectionLocks[targetType];
+      }
+      worker.workerLibrary[targetType] = libToCommit.gen;
+    }`;
+      const mutReplacement = `    if (libToCommit) {
+      libToCommit.gen = nextLibGen;
+      if (liftLock && p.infectionLocks[targetType] && p.infectionLocks[targetType].activeEntityId === null) {
+        delete p.infectionLocks[targetType];
+      }
+      worker.workerLibrary[targetType] = libToCommit.gen;
+    }
+    if (!this._canAfford(p, cost)) return this._reject('Not enough resources');
+    if (p.supplyUsedHalves + supplyHalves > p.supplyCapHalves) return this._reject('Supply cap reached');`;
+      const mutSrc = coreSrc.replace(mutNeedle, mutReplacement);
+      const mut = runT41(loadCoreFromSource(mutSrc));
+      record('T41', 'Rejected commands change nothing (F11)', base.ok,
+        base.ok ? '7/7 rejected commands preserved stateHash, 30 broke colony orders left gen=0 & lock intact' : ('fails=' + base.fails.join(',')),
+        'shot 3 order of operations in place_colony', mutSrc !== coreSrc && !mut.ok);
+    }
+
+    // ---- T42: Strategies keep their timing, from outside (F12, F16) ----
+    {
+      const factions = ['hive', 'silk', 'carapace', 'brine', 'convocation'];
+      const holdingStrats = ['turtle', 'timing', 'boom', 'tech'];
+      const runT42 = (Core) => {
+        const S = Core.CONSTANTS.AI_STRATEGIES;
+        const cases = fast
+          ? [{ mapId: 'scrap_basin', seeds: [61000] }, { mapId: 'silicon_quad', seeds: [61000, 61001] }]
+          : [
+              { mapId: 'scrap_basin', seeds: [61000, 61001, 61002, 61003, 61004, 61005, 61006, 61007, 61008, 61009] },
+              { mapId: 'condenser_flats', seeds: [61000, 61001, 61002, 61003, 61004, 61005, 61006, 61007, 61008, 61009] },
+              { mapId: 'circuit_canyon', seeds: [61000, 61001, 61002, 61003, 61004, 61005, 61006, 61007, 61008, 61009] },
+              { mapId: 'silicon_quad', seeds: [61000, 61001, 61002, 61003, 61004, 61005, 61006, 61007, 61008, 61009] }
+            ];
+        let total = 0, clean = 0;
+        const fails = [];
+        for (let ci = 0; ci < cases.length; ci++) {
+          const mapId = cases[ci].mapId;
+          const sList = cases[ci].seeds;
+          for (let fi = 0; fi < factions.length; fi++) {
+            const fac = factions[fi];
+            for (let sti = 0; sti < holdingStrats.length; sti++) {
+              const strat = holdingStrats[sti];
+              const minTick = strat === 'timing' ? (S.timing.timingMinTick || S.timing.firstWaveTick) : S[strat].firstWaveTick;
+              for (let si = 0; si < sList.length; si++) {
+                const sd = sList[si];
+                total++;
+                const g = new Core.Game({
+                  seed: sd, mapId: mapId,
+                  players: [{ faction: fac, ai: 'normal', forcedStrategy: strat }, { faction: 'carapace', ai: null }]
+                });
+                const p1Hp = new Map();
+                for (let i = 0; i < g.entities.length; i++) {
+                  if (g.entities[i].owner === 1) p1Hp.set(g.entities[i].id, g.entities[i].hp);
+                }
+                let earlyHitTick = null;
+                for (let t = 1; t < minTick; t++) {
+                  g.step();
+                  let aliveSeen = 0;
+                  for (let i = 0; i < g.entities.length; i++) {
+                    const e = g.entities[i];
+                    if (e.owner !== 1) continue;
+                    const prev = p1Hp.get(e.id);
+                    if (prev !== undefined) {
+                      aliveSeen++;
+                      if (e.hp < prev - 0.001) { earlyHitTick = t; break; }
+                    }
+                  }
+                  if (earlyHitTick !== null || aliveSeen < p1Hp.size) {
+                    if (earlyHitTick === null) earlyHitTick = t;
+                    break;
+                  }
+                  if (g.winner() !== null) break;
+                }
+                if (earlyHitTick === null) clean++;
+                else fails.push(fac + ':' + strat + ':' + mapId + ':' + sd + '@' + earlyHitTick);
+              }
+            }
+          }
+        }
+        return { ok: clean === total, clean, total, fails };
+      };
+      const base = runT42(ARCore);
+      // Mutant: Convocation hunting parties ignore HUNT_ENEMY_CLEARANCE (and early scout runs for Convocation)
+      const mutSrc = coreSrc
+        .replace('const clearance = CONSTANTS.HUNT_ENEMY_CLEARANCE || 14;', 'const clearance = 0;')
+        .replace("if (aiState.strategy === 'rush' || aiState.strategy === 'harass') {", "if (aiState.strategy === 'rush' || aiState.strategy === 'harass' || p.faction === 'convocation') {")
+        .replace("cmds.push({ t: 'move', ids: [idleStalkers[0].id], x: huntX, y: huntY, queue: false });", "cmds.push({ t: 'attack_move', ids: [idleStalkers[0].id], x: huntX, y: huntY, queue: false });");
+      const mut = runT42(loadCoreFromSource(mutSrc));
+      const modeTag = fast ? ' [FAST: 1 seed scrap_basin + 2 seeds silicon_quad; full=10 seeds x 4 maps]' : ' [FULL: 10 seeds x 4 maps]';
+      record('T42', 'Strategies keep their timing, from outside (F12, F16)', base.ok,
+        base.clean + '/' + base.total + ' games with 0 early hits' + modeTag + (base.fails.length ? (' fails=' + base.fails.slice(0, 5).join(',')) : ''),
+        'Convocation hunting parties ignore HUNT_ENEMY_CLEARANCE', mutSrc !== coreSrc && !mut.ok);
+    }
+
+    // ---- T43: The report is whole (F13, F14) ----
+    {
+      if (isNode) {
+        const fs = require('fs');
+        const pathMod = require('path');
+        const os = require('os');
+        const { execFileSync } = require('child_process');
+        const reportJsPath = pathMod.join(__dirname, 'report.js');
+        if (fs.existsSync(reportJsPath) && htmlSrc) {
+          const tmpDir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'ar-t43-'));
+          try {
+            const origHtml = pathMod.join(tmpDir, 'orig.html');
+            const modHtml = pathMod.join(tmpDir, 'mod.html');
+            const dummyJsonl = pathMod.join(tmpDir, 'res.jsonl');
+            const outOrig = pathMod.join(tmpDir, 'R1.md');
+            const outMod = pathMod.join(tmpDir, 'R2.md');
+            fs.writeFileSync(origHtml, htmlSrc, 'utf8');
+            // Change one source value per table in a copy of the build
+            const modSrc = htmlSrc
+              .replace('thinkInterval: 15, gatherMult: 1.0, maxWorkers: 12, attackThreshold: 5, forceAttackTick: 7200', 'thinkInterval: 27, gatherMult: 1.0, maxWorkers: 19, attackThreshold: 5, forceAttackTick: 5111')
+              .replace("id: 'turtle', name: 'Turtle', phases: ['build', 'fortify', 'push'], workerTarget: 10, minWaveSize: 7", "id: 'turtle', name: 'Turtle', phases: ['build', 'fortify', 'push'], workerTarget: 10, minWaveSize: 13")
+              .replace("from: 'rush', condition: 'enemy_turrets'", "from: 'rush', condition: 'enemy_turrets_mod'")
+              .replace("oldVal: 8, newVal: 12", "oldVal: 8, newVal: 99");
+            fs.writeFileSync(modHtml, modSrc, 'utf8');
+            fs.writeFileSync(dummyJsonl, [
+              JSON.stringify({ kind: 'meta', mode: 'fast', fast: true, nodeVersion: process.version, htmlSha256: 'test', timestamp: '2026-01-01' }),
+              JSON.stringify({ kind: 'test', mode: 'fast', id: 'T1', name: 'Determinism', status: 'PASS', baselinePass: true, mutantName: 'm', mutantKilled: true, detail: 'ok' }),
+              JSON.stringify({ kind: 'test', mode: 'fast', id: 'T24', name: 'Browser', status: 'PASS', baselinePass: true, mutantName: 'm', mutantKilled: true, detail: 'ok', browserMeta: { browser: 'Chrome', renderer: 'SwiftShader', convSkirmish: { ticks: 1200, winner: 0 } } }),
+              JSON.stringify({ kind: 'test', mode: 'fast', id: 'T39', name: 'WebRTC', status: 'SKIPPED', baselinePass: true, mutantName: 'm', mutantKilled: false, skippedReason: 'no network candidates in this environment', detail: 'SKIPPED (no network candidates in this environment)' })
+            ].join('\n') + '\n', 'utf8');
+            execFileSync(process.execPath, [reportJsPath, '--in', dummyJsonl, '--html', origHtml, '--out', outOrig], { stdio: 'pipe' });
+            execFileSync(process.execPath, [reportJsPath, '--in', dummyJsonl, '--html', modHtml, '--out', outMod], { stdio: 'pipe' });
+            const r1 = fs.readFileSync(outOrig, 'utf8');
+            const r2 = fs.readFileSync(outMod, 'utf8');
+            const hasBad = /undefined|NaN|\[object Object\]/.test(r1);
+            const hasMode = /Run Mode:\*\*\s*`FAST`/i.test(r1);
+            const tableUpdatesOk = r2.includes('`27`') && r2.includes('`5111`') && r2.includes('| 13 |') && r2.includes('enemy_turrets_mod') && r2.includes('99');
+            const baseOk = !hasBad && hasMode && tableUpdatesOk;
+
+            // Mutant: Shot 3 report.js field names (ch.entity, sc.waveMin, sc.turretTarget)
+            const reportSrc = fs.readFileSync(reportJsPath, 'utf8');
+            const mutReportPath = pathMod.join(tmpDir, 'report-mut.js');
+            const mutReportSrc = reportSrc
+              .replace('safeVal(ch.id)', 'ch.entity')
+              .replace('safeVal(sc.minWaveSize)', 'sc.waveMin')
+              .replace('safeVal(sc.defenseTarget)', 'sc.turretTarget');
+            fs.writeFileSync(mutReportPath, mutReportSrc, 'utf8');
+            const outMut = pathMod.join(tmpDir, 'Rmut.md');
+            execFileSync(process.execPath, [mutReportPath, '--in', dummyJsonl, '--html', origHtml, '--out', outMut], { stdio: 'pipe' });
+            const rMut = fs.readFileSync(outMut, 'utf8');
+            const mutKilled = /undefined/.test(rMut);
+
+            record('T43', 'The report is whole: no undefined/NaN, mode labelled, tables regenerate (F13, F14)', baseOk,
+              'noUndefined=' + !hasBad + ' hasMode=' + hasMode + ' allTablesReflectEdits=' + tableUpdatesOk,
+              'shot 3 report.js field names (ch.entity, sc.waveMin, sc.turretTarget)', mutReportSrc !== reportSrc && mutKilled);
+          } finally {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+          }
+        } else {
+          record('T43', 'The report is whole (F13, F14)', false, '', 'shot 3 report.js field names', false, 'report.js or htmlSrc unavailable');
+        }
+      } else {
+        record('T43', 'The report is whole (F13, F14)', false, '', 'shot 3 report.js field names', false, 'Node-only filesystem test');
+      }
+    }
+
     // ---- T13: No leaks between games ----
     {
       const runT13 = (Core, maxT) => {
@@ -9714,8 +10108,11 @@ if (typeof globalThis !== 'undefined') {
 
     const args = process.argv.slice(2);
     const fast = args.indexOf('--fast') !== -1;
-    const htmlPath = args.find((a) => a.endsWith('.html')) || path.join(__dirname, 'armedthropods.html');
-    const outJsonl = path.join(path.dirname(htmlPath), 'results.jsonl');
+    const runMode = fast ? 'fast' : 'full';
+    const htmlIdx = args.indexOf('--html');
+    const htmlPath = (htmlIdx !== -1 && args[htmlIdx + 1]) ? args[htmlIdx + 1] : (args.find((a) => a.endsWith('.html')) || path.join(__dirname, 'armedthropods.html'));
+    const outIdx = args.indexOf('--out');
+    const outJsonl = (outIdx !== -1 && args[outIdx + 1]) ? args[outIdx + 1] : path.join(path.dirname(htmlPath), 'results.jsonl');
 
     const htmlText = fs.readFileSync(htmlPath, 'utf8');
     const coreSrc = extractCoreSource(htmlText);
@@ -9743,7 +10140,9 @@ if (typeof globalThis !== 'undefined') {
         let outcome = 'timeout';
         if (w === 0) outcome = j.swapped ? 'B' : 'A';
         else if (w === 1) outcome = j.swapped ? 'A' : 'B';
-        out.push({ mapId: j.mapId, factionA: j.factionA, factionB: j.factionB, swapped: j.swapped, seed: j.seed, ticks: g.tick, outcome: outcome, winnerSlot: w, finalHash: g.stateHash() });
+        const strat0 = g.aiStates[0] ? (g.aiStates[0].initialStrategy || g.aiStates[0].strategy) : null;
+        const strat1 = g.aiStates[1] ? (g.aiStates[1].initialStrategy || g.aiStates[1].strategy) : null;
+        out.push({ mapId: j.mapId, factionA: j.factionA, factionB: j.factionB, swapped: j.swapped, seed: j.seed, ticks: g.tick, tickBudget: j.tickBudget, outcome: outcome, winnerSlot: w, strategyA: j.swapped ? strat1 : strat0, strategyB: j.swapped ? strat0 : strat1, finalHash: g.stateHash() });
       }
       parentPort.postMessage(out);
       return;
@@ -9752,18 +10151,18 @@ if (typeof globalThis !== 'undefined') {
     (async () => {
       let precomputedMatrix = null;
       if (!fast) {
-        const factions = ['hive', 'silk', 'carapace', 'brine'];
+        const factions = ['hive', 'silk', 'carapace', 'brine', 'convocation'];
         const maps2p = ['scrap_basin', 'condenser_flats', 'circuit_canyon'];
         const jobs = [];
         for (let mi = 0; mi < maps2p.length; mi++) {
           for (let a = 0; a < factions.length; a++) {
             for (let b = a; b < factions.length; b++) {
-              for (let gIdx = 0; gIdx < 20; gIdx++) {
-                const swapped = gIdx >= 10;
+              for (let gIdx = 0; gIdx < 6; gIdx++) {
+                const swapped = gIdx >= 3;
                 jobs.push({
                   mapId: maps2p[mi], factionA: factions[a], factionB: factions[b],
                   f0: swapped ? factions[b] : factions[a], f1: swapped ? factions[a] : factions[b],
-                  swapped: swapped, seed: 10000 + mi * 1000 + a * 100 + b * 20 + gIdx, tickBudget: 4200
+                  swapped: swapped, seed: 10000 + mi * 1000 + a * 100 + b * 20 + gIdx, tickBudget: 18000
                 });
               }
             }
@@ -9780,14 +10179,18 @@ if (typeof globalThis !== 'undefined') {
       }
       const summary = runAllTests(coreSrc, htmlText, { log: console.log, fast: fast, precomputedMatrix: precomputedMatrix });
 
-    // Write results.jsonl
+    // Write results.jsonl (F14: every record carries mode: "full" | "fast")
     const lines = [];
     const ts = new Date().toISOString();
+    lines.push(JSON.stringify({
+      kind: 'meta', mode: runMode, fast: fast, timestamp: ts,
+      nodeVersion: process.version, htmlSha256: htmlSha
+    }));
     for (let i = 0; i < summary.results.length; i++) {
       const r = summary.results[i];
       const inputSha = crypto.createHash('sha256').update(JSON.stringify({ id: r.id, fast: fast })).digest('hex');
       lines.push(JSON.stringify({
-        kind: 'test', timestamp: ts, htmlSha256: htmlSha, inputSha256: inputSha,
+        kind: 'test', mode: runMode, timestamp: ts, htmlSha256: htmlSha, inputSha256: inputSha,
         id: r.id, name: r.name, status: r.status,
         baselinePass: r.baselinePass, mutantName: r.mutantName, mutantKilled: r.mutantKilled,
         skippedReason: r.skippedReason, detail: r.detail
@@ -9796,7 +10199,7 @@ if (typeof globalThis !== 'undefined') {
     for (let i = 0; i < summary.matrixGames.length; i++) {
       const m = summary.matrixGames[i];
       const inputSha = crypto.createHash('sha256').update(JSON.stringify({ mapId: m.mapId, factionA: m.factionA, factionB: m.factionB, seed: m.seed })).digest('hex');
-      lines.push(JSON.stringify(Object.assign({ kind: 't10_game', timestamp: ts, htmlSha256: htmlSha, inputSha256: inputSha }, m)));
+      lines.push(JSON.stringify(Object.assign({ kind: 't10_game', mode: runMode, timestamp: ts, htmlSha256: htmlSha, inputSha256: inputSha }, m)));
     }
     fs.writeFileSync(outJsonl, lines.join('\n') + '\n', 'utf8');
 
@@ -12150,10 +12553,10 @@ const ARApp = {
     const sec = Math.floor(this.game.tick / ARCore.CONSTANTS.TICK_HZ);
     document.getElementById('hud-clock').textContent = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
 
-    // Surface any core command rejection reason (F2)
-    if (this.game.lastRejectReason) {
-      this.showFeedback(this.game.lastRejectReason);
-      this.game.lastRejectReason = '';
+    // Surface only the local player's own command rejection reason (F2, F17)
+    if (this.game.lastRejectByPlayer && this.game.lastRejectByPlayer[this.localPlayer]) {
+      this.showFeedback(this.game.lastRejectByPlayer[this.localPlayer]);
+      this.game.lastRejectByPlayer[this.localPlayer] = '';
     }
 
     // Mission HUD (C2)

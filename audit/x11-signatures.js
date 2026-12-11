@@ -23,7 +23,7 @@ for(const fac of facs)for(const st of strats)for(const sd of seeds){
   if(g.winner()!==null)break;}
  rows.push({fac,st,sd,arr1,arr3,maxNear5400,w5400,defAtArr,t3AtArr,resAtArr,winner:g.winner(),tick:g.tick});
  process.stderr.write('.');}
-require('fs').writeFileSync('/tmp/x11.json',JSON.stringify(rows));
+require('fs').writeFileSync(process.env.OUT||'/tmp/x11.json',JSON.stringify(rows));
 const med=a=>{a=a.slice().sort((x,y)=>x-y);return a[Math.floor(a.length/2)]};
 const verdict=[];
 for(const fac of facs){const R=st=>rows.filter(r=>r.fac===fac&&r.st===st);

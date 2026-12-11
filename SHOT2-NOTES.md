@@ -170,3 +170,6 @@ Kehai's notes for the spec (not decided):
 - **T10's 4,200-tick budget** ends 574 of 600 games as timeouts; AI-vs-AI games end at a median 7.6 min given 30.
   Raise the budget so the matrix measures something.
 - **T26** to the spec: 10 seeds on each 2-player map. Label fast-mode results as fast in REPORT.md.
+
+## Shot 4 (2026-12-10): all AUDIT 3 fixes landed and verified (AUDIT 4). Mechanics are in good shape for the art
+and audio pass whenever Kham wants it.

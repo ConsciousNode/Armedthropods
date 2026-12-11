@@ -11,7 +11,7 @@ moisture:
 - **The Cordyceps Convocation**: the one faction that refused the machine. A fungus that catches its army from
   everyone else's, keeps their spore prints, and grows copies that fade with every copy
 
-**Status:** shot 3 delivered, audited and playable: **https://consciousnode.github.io/Armedthropods/**
+**Status:** shot 4 delivered, audited and playable: **https://consciousnode.github.io/Armedthropods/**
 Five factions (the Cordyceps Convocation is new), an AI with six strategies, five heroes, five 4-mission campaigns
 with choices that change later missions, compare mode for two players' campaign records, skirmish vs AI, multiplayer
 over tabs or WebRTC with copy-paste codes, replays. Press `?` for the keys and Tab for the seat. The art and audio
