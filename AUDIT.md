@@ -1,3 +1,82 @@
+# AUDIT 3: Armedthropods shot 3
+
+Kehai Interim, 2026-12-10. Spec: `specs/v3/PROMPT.md`; preregistration: `PREREG-v3.md` (both committed before the
+build existed, then revised once with Kham's changes before sending). Delivery: `delivery/shot3/` (committed as
+delivered, 0ad90cf). All 10 files match the zip's MANIFEST. The separately attached HTML is the same file minus its
+final newline (594,695 vs 594,696 bytes; Kham called it before I checked).
+
+**Verdict: parts 1, 3, 4, 5 and 6 complete; part 2 (the AI playbook) partial, for the Convocation only. Published
+unpatched as `index.html` (shot 3). One gameplay bug for the next shot (rejected colony orders use up a print), plus
+report and instrument fixes.**
+
+## Neon's suites, reproduced
+- `ar-tests.js` in **full** mode on our machine (Node 22, 2 cores): **37/37 pass**, every mutant killed, 15 min 0 s.
+  Neon's sandbox timed out in full mode, so the delivered `results.jsonl` is a fast-mode run (T1 1,500 ticks,
+  T26 22 checks, T35 3 games). REPORT.md doesn't say so. Our full results: `audit/shot3-our-full-run_results.jsonl`
+  (T26 80/80, T17 90/90, T35 28/30, T10 600 games).
+- `browser-tests.js`: **T23, T24, T39 all pass** here (Chrome 158, llvmpipe). T39 failed in Neon's sandbox
+  ("DataChannel did not open", both codes 284 characters): those codes carry no ICE candidates, so its sandbox had
+  no usable network interface. Here the codes carry one candidate each (396 characters) and connect.
+- Kham's playtest bug from shot 2 is fixed: a right-click on a deposit's outer edge gathers again (T23
+  `f2OuterEdgeGather=true`), with the click left where it was.
+
+## Preregistered checks
+| part | check | result |
+|---|---|---|
+| 1 Convocation | infection odds, my own harness through `issue()` and the tick loop, a fresh game per trial (X7) | hive_ant 604/1000 (6 in 10), with resistance 92/1000 (1 in 10), both inside the 99.9% intervals; immune hive_worker, brine_slug, brine_mantis, conv_infantry 0/1000 each; brine_crab 604/1000; a tier-2 unit 0/1000 without Inoculation, 604/1000 with it; no infected hit did damage |
+| 1 | one catch per type (X7b) | 40 games, 7 ants each under attack for 600 ticks: one ant taken in all 40, never a second |
+| 1 | the timer in a real browser, real mouse (X9) | a controlled unit moved 4.07 cells on a real right-click before its timer; after it, the right-click is ignored (`return_burst`), it walks home and bursts: core +105 HP (100 burst + regen), print `hive_ant` gen 0 in the library |
+| 1 | fog, critters and controlled units (X10) | 2,508 seat entries over 16 games: no unit outside current vision, no building outside explored cells (137 critter and 131 controlled-unit sightings checked). Control (a seat that lists everything) fails |
+| 1 | no cyber (X8) | Convocation starts with 0 cybers; gathering a cyber heap: 0 after 900 ticks (a Hive worker: 150 → 342); all 18 cyber-cost buildings and 36 cybernetic upgrades ordered through `issue()`: none built or researched; the real command card shows none of them (X9) |
+| 2 Playbook | T25-T29 | pass (full mode) |
+| 2 | signatures on seeds T26 never used (61000-61002), on the 4-player map, measured from outside the AI (X11, X11b) | rush arrives 953-2,527; tech arrives with tier 3 and 5-16 research; boom has 16 workers at 5,400 vs rush's 8; turtle (4 factions) first arrives 6,133-10,143 with 3 defences; timing (4 factions) first arrives 5,304-10,135: **all as specified**. **Convocation turtle and timing do not hold:** its units hit the passive player before tick 4,200 in 4 of 6 games (first hits at 1,118-1,817; 995-1,283 HP of damage). Hive under the same strategies: 0 of 6. Harass: my outside measure (units near the base) can't separate raids from later waves; inconclusive |
+| 3 Identities | DATA diff, shot 2 → shot 3 (X12) | 40 real changes, 40 listed, every old and new value right |
+| 4 Heroes | T36 | pass |
+| 5 Choices | T37, T38; 5 campaigns × 4 missions, 20 variants won | pass. Hand-edited record (X13): in all 5 campaigns, compare shows exactly the one choice I flipped |
+| 6 WebRTC | two Chrome instances, codes passed as text, no STUN (X14) | connected; both sides commanded units; 21 shared hash checkpoints, 0 differ; then a guest unit nudged half a cell: host correction "Resynced at tick 440", 8 later checkpoints all equal |
+| all | shot 1 and 2 checks on shot 3 | X1 (Node vs Chrome, 100 checkpoints, 4-player map), X2 (fog probe, 6,000 ticks; cheat control diverges at tick 6), X3 (400 paths), X4 (two tabs + forced correction "Resynced at tick 780"), X5 (UI clicks = replay), X6a-e: all pass |
+
+## Finding: a rejected colony order still uses up the print
+`place_colony` increments the print's generation, may lift the type lock, and updates the worker's library **before**
+it checks cost and supply (`armedthropods.html` lines 4540-4559). If the order is then rejected, nothing grows but
+the generation is gone. X16: with no money, 30 rejected orders took a fresh `hive_ant` print from gen 0 to 20
+(husks only) and lifted the lock, with 0 colonies grown. Fix: compute the next generation first, check cost and
+supply, and only then commit the generation, the lock and the worker's library. A test: a broke Convocation spams
+the order; the generation must not move (mutant: the current order of operations).
+
+## Smaller findings
+1. **REPORT.md prints `undefined` 51 times.** `report.js` reads fields that don't exist: `entity` in the DATA-change
+   table (the field is `id`), `waveMin`, `turretTarget`, `wantTier3`, `wantResearch` in the strategy table
+   (`minWaveSize`, `defenseTarget`, `requireTier3FirstWave`, `minResearchFirstWave`), the switch rules' ids and
+   conditions, and every WebRTC number in §10. The numbers it does print are right; T40 only exercises the AI timing
+   table.
+2. **The matrix can't finish games.** T10 stops each game at 4,200 ticks (4.7 min): 574 of 600 time out in full mode,
+   90 of 90 in Neon's fast run. Given 30 minutes, 13 of 15 AI-vs-AI games end, median 7.6 min (X15). The matrix needs
+   a longer budget to say anything.
+3. **T26 is narrower than the spec**: 3 seeds on one map (spec: 10 seeds on each 2-player map), and it reads the AI's
+   own `waveLog`, so a Convocation hunting party that hits the enemy base early doesn't count as a wave (the X11 gap
+   above).
+4. **Convocation "turtle" counts mat nodes as defences** (Neon's labelled deviation; it has no turret). Fine as a
+   stand-in, but it's part of why its turtle doesn't look like a turtle.
+5. A "Supply cap reached" toast appeared 40 s into a Convocation skirmish at 4/12 supply with no orders given. Not
+   traced; noted.
+
+## Reproduce
+```
+node delivery/shot3/ar-tests.js delivery/shot3/armedthropods.html      # full mode, ~15 min on 2 cores
+node delivery/shot3/browser-tests.js --html delivery/shot3/armedthropods.html --append results.jsonl
+node audit/x7-infection.js index.html 1000 && node audit/x7b-lock.js index.html && node audit/x8-no-cyber.js index.html
+node audit/x9-convocation-browser.js index.html                          # needs google-chrome
+node audit/x10-seat-fog.js index.html   (CONTROL=1 for the leaky control)
+node audit/x11-signatures.js index.html && node audit/x11b-early.js index.html
+node audit/x12-data-diff.js versions/armedthropods_shot2.html index.html
+node audit/x13-compare.js index.html
+node audit/x14-webrtc.js index.html                                      # two Chrome instances
+node audit/x15-long-games.js index.html && node audit/x16-rejected-colony.js index.html
+```
+
+---
+
 # AUDIT 2: Armedthropods shot 2
 
 Kehai Interim, 2026-12-10. Spec: `specs/v2/PROMPT.md`; preregistration: `PREREG-v2.md` (both committed before the

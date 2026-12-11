@@ -3,7 +3,7 @@
 const { spawn } = require('child_process'); const fs = require('fs');
 async function open(file, port = 9333) {
   const proc = spawn('google-chrome', ['--headless=new', '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    `--remote-debugging-port=${port}`, '--window-size=' + (process.env.WS || '1280,800'), '--user-data-dir=/tmp/cdp-' + port, 'about:blank'], { stdio: 'ignore' });
+    `--remote-debugging-port=${port}`, '--window-size=' + (process.env.WS || '1280,800'), '--user-data-dir=/tmp/cdp-' + port, ...(process.env.CHROME_EXTRA ? process.env.CHROME_EXTRA.split(' ') : []), 'about:blank'], { stdio: 'ignore' });
   let list; for (let i = 0; i < 50; i++) { try { list = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); if (list.length) break; } catch (e) {} await new Promise(r => setTimeout(r, 200)); }
   const ws = new WebSocket(list.find(t => t.type === 'page').webSocketDebuggerUrl); await new Promise(r => ws.onopen = r);
   let id = 0; const pend = {}; const logs = [];

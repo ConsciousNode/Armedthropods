@@ -157,3 +157,16 @@ Kehai's notes for the spec (not decided):
 - Immune Brine set (all but the Fiddler Walker and Giant Isopod): agreed. Controlled units use no supply: agreed.
   Convocation home strategy harass ("hunt and convert"): agreed.
 - Control lasts 120 s; husks have 300 HP. Other starting values as proposed.
+
+## For the next shot, from AUDIT 3 (2026-12-10)
+- **Bug:** a rejected `place_colony` (no money, no supply, bad cell) still increments the print's generation, can lift
+  the type lock and updates the worker's library. Commit those only after every check passes. Test: a broke
+  Convocation spams the order; the generation must not move.
+- **Convocation turtle and timing** hit the enemy early (4 of 6 games, first hits at ticks 1,118-1,817): its hunting
+  parties reach the enemy base and fight. Keep hunts away from the enemy base under those strategies, or count them as
+  waves; measure signatures from outside the AI, not from `waveLog`.
+- **report.js** prints `undefined` 51 times (wrong field names: `entity` → `id`, `waveMin` → `minWaveSize`, and so on;
+  switch-rule ids and conditions; every WebRTC number). Make T40 cover every table, not just AI timings.
+- **T10's 4,200-tick budget** ends 574 of 600 games as timeouts; AI-vs-AI games end at a median 7.6 min given 30.
+  Raise the budget so the matrix measures something.
+- **T26** to the spec: 10 seeds on each 2-player map. Label fast-mode results as fast in REPORT.md.

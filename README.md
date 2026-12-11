@@ -8,11 +8,14 @@ moisture:
 - **The Silk Dominion**: spiders, scorpions and mites, led by the goliath birdeater
 - **The Carapace Union**: beetles, led by the bombardier beetle
 - **The Brine Conglomerate**: octopuses, crabs, snails (and one slug) on cybernetic legs
+- **The Cordyceps Convocation**: the one faction that refused the machine. A fungus that catches its army from
+  everyone else's, keeps their spore prints, and grows copies that fade with every copy
 
-**Status:** shot 2 delivered, audited and playable (campaigns, an AI that attacks, game speed, the accessible
-seat, full keyboard play): **https://consciousnode.github.io/Armedthropods/** 
-Four 4-mission campaigns, skirmish vs AI, multiplayer over two tabs or WebRTC, replays, unit roster. Press `?` for
-the keys and Tab for the seat. The art and audio pass comes later.
+**Status:** shot 3 delivered, audited and playable: **https://consciousnode.github.io/Armedthropods/**
+Five factions (the Cordyceps Convocation is new), an AI with six strategies, five heroes, five 4-mission campaigns
+with choices that change later missions, compare mode for two players' campaign records, skirmish vs AI, multiplayer
+over tabs or WebRTC with copy-paste codes, replays. Press `?` for the keys and Tab for the seat. The art and audio
+pass comes later. Audit notes: `AUDIT.md`.
 
 The game is being built by Gemini Neon in two shots: first the whole game except the story campaigns (factions,
 economy, tech trees, skirmish AI, multiplayer, replays), then the four campaigns. It follows the studio's Xinu rules:
