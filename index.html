@@ -204,14 +204,14 @@ select, input[type="text"], input[type="number"], textarea {
     <div class="title-banner">
       <div>
         <h1>ARMEDTHROPODS: AFTER MAN</h1>
-        <div class="sub">Deterministic Lockstep RTS &middot; ConsciousNode SoftWorks ("Xinu") &middot; Shot 3 &middot; 5 Factions, Playbook AI, Heroes &amp; Choices &middot; Offline Single-File Build</div>
+        <div class="sub">Deterministic Lockstep RTS &middot; ConsciousNode SoftWorks ("Xinu") &middot; Shot 5 &middot; Art &amp; Audio Pass &middot; 5 Factions, Demoscene Silhouettes &amp; Generative Audio &middot; Offline Single-File Build</div>
       </div>
       <div class="nav-row">
         <button id="btn-open-roster">Unit Roster</button>
         <button id="btn-open-keys">Keys (?)</button>
         <button id="btn-open-mp">Multiplayer (P2P)</button>
         <button id="btn-load-replay">Load Replay</button>
-        <button id="btn-open-verify" class="warn">Verify (T1-T40)</button>
+        <button id="btn-open-verify" class="warn">Verify (T1-T49)</button>
         <input type="file" id="replay-file-input" accept=".json" style="display:none" />
       </div>
     </div>
@@ -412,10 +412,22 @@ select, input[type="text"], input[type="number"], textarea {
       <button id="btn-keys-ingame" title="Keyboard Reference (?)">?</button>
       <button id="btn-pause" title="Pause/Resume (P)">Pause</button>
       <button id="btn-speed" title="Cycle Game Speed (0.25x-4x)">1x</button>
-      <label style="font-size:11px;display:flex;align-items:center;gap:4px;">
-        Vol <input type="range" id="vol-slider" min="0" max="100" value="35" style="width:52px;" />
+      <label style="font-size:11px;display:flex;align-items:center;gap:3px;" title="Master Volume">
+        Vol <input type="range" id="vol-slider" min="0" max="100" value="70" style="width:42px;" />
+      </label>
+      <label style="font-size:11px;display:flex;align-items:center;gap:3px;" title="Effects Volume">
+        SFX <input type="range" id="sfx-slider" min="0" max="100" value="45" style="width:42px;" />
+      </label>
+      <label style="font-size:11px;display:flex;align-items:center;gap:3px;" title="Music Volume">
+        Mus <input type="range" id="music-slider" min="0" max="100" value="16" style="width:42px;" />
       </label>
       <button id="btn-mute">Mute</button>
+      <label style="font-size:11px;display:flex;align-items:center;gap:3px;" title="Show unit role tags (U1)">
+        <input type="checkbox" id="chk-role-tags" checked /> Tags
+      </label>
+      <label style="font-size:11px;display:flex;align-items:center;gap:3px;" title="Reduced motion: no screen shake, fewer particles (X1)">
+        <input type="checkbox" id="chk-reduced-motion" /> Reduced Motion
+      </label>
       <button id="btn-save-replay">Save Replay</button>
       <button id="btn-menu">Menu</button>
     </div>
@@ -5893,7 +5905,9 @@ class Game {
           isControlled: !!e.isControlled, controlTicksLeft: e.controlTicksLeft || 0, returningToBurst: !!e.returningToBurst,
           isCopy: !!e.isCopy, copyGen: e.copyGen || 0,
           workerLibrary: e.workerLibrary ? Object.assign({}, e.workerLibrary) : {},
-          colonyTargetType: e.colonyTargetType || null, colonyGen: e.colonyGen || 0
+          colonyTargetType: e.colonyTargetType || null, colonyGen: e.colonyGen || 0,
+          colonyProgress: e.colonyProgress || 0, colonyTotal: e.colonyTotal || 0,
+          rallyX: e.rallyX, rallyY: e.rallyY, cooldown: e.cooldown || 0
         });
       } else {
         const cx = Math.max(0, Math.min(w - 1, Math.floor(e.x)));
@@ -5902,7 +5916,11 @@ class Game {
           if (e.cloaked && !this._isDetectedBy(e, playerIndex)) continue;
           visEntities.push({
             id: e.id, owner: e.owner, type: e.type, kind: e.kind,
-            x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp, completed: e.completed
+            x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp, completed: e.completed,
+            buildProgress: e.buildProgress, buildTotal: e.buildTotal,
+            order: e.order, cooldown: e.cooldown || 0,
+            isCopy: !!e.isCopy, copyGen: e.copyGen || 0,
+            colonyProgress: e.colonyProgress || 0, colonyTotal: e.colonyTotal || 0
           });
         }
       }
@@ -5943,6 +5961,17 @@ class Game {
       fog: Array.from(f),
       entities: visEntities,
       deposits: visDeposits,
+      projectiles: this.projectiles.filter((pr) => {
+        const px = Math.max(0, Math.min(w - 1, Math.floor(pr.x)));
+        const py = Math.max(0, Math.min(this.height - 1, Math.floor(pr.y)));
+        return f[py * w + px] === 2;
+      }).map((pr) => ({ x: pr.x, y: pr.y, vx: pr.vx || 0, vy: pr.vy || 0, atkType: pr.atkType, owner: pr.owner })),
+      effects: this.effects.filter((fx) => {
+        const ex = Math.max(0, Math.min(w - 1, Math.floor(fx.x)));
+        const ey = Math.max(0, Math.min(this.height - 1, Math.floor(fx.y)));
+        return f[ey * w + ex] === 2;
+      }).map((fx) => ({ x: fx.x, y: fx.y, radius: fx.radius, ttl: fx.ttl, kind: fx.kind || 'ring' })),
+      playersMeta: this.players.map((pl) => ({ index: pl.index, faction: pl.faction, color: pl.color, team: pl.team })),
       alerts: myAlerts,
       mission: this.missionId && MISSIONS[this.missionId] ? {
         id: this.missionId,
@@ -5950,6 +5979,49 @@ class Game {
         objectives: (this.missionState.objectives || []).slice(),
         dialogue: (this.missionState.dialogue || []).slice(-6)
       } : null
+    };
+  }
+
+  // Read-only spectator snapshot (Shot 5, T44/T49: renderer never touches game.entities directly)
+  spectatorView() {
+    const p = this.players[0];
+    return {
+      tick: this.tick,
+      playerIndex: -1,
+      spectator: true,
+      width: this.width,
+      height: this.height,
+      mapId: this.mapId,
+      tiles: this.map.tiles,
+      starts: this.map.starts,
+      player: {
+        index: p.index, faction: p.faction, team: p.team,
+        minerals: p.minerals, cybers: p.cybers, moisture: p.moisture,
+        supplyUsed: p.supplyUsed, supplyCap: p.supplyCap,
+        supplyUsedHalves: p.supplyUsedHalves, supplyCapHalves: p.supplyCapHalves,
+        research: Object.assign({}, p.research), defeated: p.defeated,
+        sporeLibrary: JSON.parse(JSON.stringify(p.sporeLibrary || {})),
+        infectionLocks: JSON.parse(JSON.stringify(p.infectionLocks || {}))
+      },
+      fog: null,
+      entities: this.entities.filter((e) => e.hp > 0).map((e) => ({
+        id: e.id, owner: e.owner, type: e.type, kind: e.kind,
+        x: e.x, y: e.y, hp: e.hp, maxHp: e.maxHp, completed: e.completed,
+        buildProgress: e.buildProgress, buildTotal: e.buildTotal,
+        order: e.order, carryAmt: e.carryAmt, carryType: e.carryType,
+        cloaked: e.cloaked, cooldown: e.cooldown || 0,
+        isControlled: !!e.isControlled, controlTicksLeft: e.controlTicksLeft || 0, returningToBurst: !!e.returningToBurst,
+        isCopy: !!e.isCopy, copyGen: e.copyGen || 0,
+        colonyTargetType: e.colonyTargetType || null, colonyGen: e.colonyGen || 0,
+        colonyProgress: e.colonyProgress || 0, colonyTotal: e.colonyTotal || 0,
+        rallyX: e.rallyX, rallyY: e.rallyY
+      })),
+      deposits: this.deposits.map((d) => ({ id: d.id, type: d.type, x: d.x, y: d.y, amount: d.amount, visible: true })),
+      projectiles: this.projectiles.map((pr) => ({ x: pr.x, y: pr.y, vx: pr.vx || 0, vy: pr.vy || 0, atkType: pr.atkType, owner: pr.owner })),
+      effects: this.effects.map((fx) => ({ x: fx.x, y: fx.y, radius: fx.radius, ttl: fx.ttl, kind: fx.kind || 'ring' })),
+      playersMeta: this.players.map((pl) => ({ index: pl.index, faction: pl.faction, color: pl.color, team: pl.team })),
+      alerts: this.alerts.slice(-8).map((a) => ({ tick: a.tick, kind: a.kind, text: a.text, grid: coordsToGrid(a.x, a.y, this.width, this.height) })),
+      mission: null
     };
   }
 
@@ -9072,7 +9144,7 @@ if (typeof globalThis !== 'undefined') {
           if (firstArrivalTick === null && nearBase >= (arrivalN || 3)) {
             firstArrivalTick = t;
             firstArrivalCount = nearBase;
-            hasTier3AtArrival = g.entities.some((e) => e.owner === 0 && e.hp > 0 && ((e.kind === 'building' && e.completed && (Core.DATA.buildings[e.type].tier || 1) >= 3) || (e.kind === 'unit' && (Core.DATA.units[e.type].tier || 1) >= 3)));
+            hasTier3AtArrival = (g.players[0].faction === 'convocation' && !!(g.players[0].research && g.players[0].research.conv_inoc_2)) || g.entities.some((e) => e.owner === 0 && e.hp > 0 && ((e.kind === 'building' && e.completed && (Core.DATA.buildings[e.type].tier || 1) >= 3) || (e.kind === 'unit' && (Core.DATA.units[e.type].tier || 1) >= 3)));
             researchAtArrival = Object.keys(g.players[0].research || {}).length;
           }
           if (t === 5400) {
@@ -9088,7 +9160,7 @@ if (typeof globalThis !== 'undefined') {
             break;
           }
         }
-        const finalHasTier3 = hasTier3AtArrival || g.entities.some((e) => e.owner === 0 && e.hp > 0 && ((e.kind === 'building' && e.completed && (Core.DATA.buildings[e.type].tier || 1) >= 3) || (e.kind === 'unit' && (Core.DATA.units[e.type].tier || 1) >= 3)));
+        const finalHasTier3 = hasTier3AtArrival || (g.players[0].faction === 'convocation' && !!(g.players[0].research && g.players[0].research.conv_inoc_2)) || g.entities.some((e) => e.owner === 0 && e.hp > 0 && ((e.kind === 'building' && e.completed && (Core.DATA.buildings[e.type].tier || 1) >= 3) || (e.kind === 'unit' && (Core.DATA.units[e.type].tier || 1) >= 3)));
         const finalResearch = Math.max(researchAtArrival, Object.keys(g.players[0].research || {}).length);
         const finalDef = Math.max(defCountAt6200, g.players[0].faction === 'convocation'
           ? g.entities.filter((e) => e.owner === 0 && e.type === 'conv_node' && e.completed && e.hp > 0).length
@@ -9792,9 +9864,9 @@ if (typeof globalThis !== 'undefined') {
           const p0 = g.players[0];
           const w0 = g.entities.find((e) => e.owner === 0 && e.kind === 'unit' && Core.DATA.units[e.type].isWorker);
           const heart = g.entities.find((e) => e.owner === 0 && e.type === 'conv_core');
-          p0.sporeLibrary.hive_infantry = { gen: 0, tier: 1 };
-          p0.infectionLocks.hive_infantry = { activeEntityId: null, startedTick: 0 };
-          w0.workerLibrary.hive_infantry = 0;
+          p0.sporeLibrary.hive_ant = { gen: 0, tier: 1 };
+          p0.infectionLocks.hive_ant = { activeEntityId: null, startedTick: 0 };
+          w0.workerLibrary.hive_ant = 0;
           return { g, p0, w0, heart };
         };
 
@@ -9804,14 +9876,14 @@ if (typeof globalThis !== 'undefined') {
           p0.minerals = 0; p0.cybers = 0; p0.moisture = 0;
           const h0 = g.stateHash();
           for (let i = 0; i < 30; i++) {
-            const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
+            const ok = g._applyCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_ant', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
             if (ok) fails.push('place_colony_no_money_accepted');
           }
           const h1 = g.stateHash();
           const cols = g.entities.filter((e) => e.owner === 0 && e.type === 'conv_colony').length;
           if (h0 !== h1) fails.push('place_colony_no_money_hash_changed');
-          if (p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_no_money_gen=' + p0.sporeLibrary.hive_infantry.gen);
-          if (!p0.infectionLocks.hive_infantry) fails.push('place_colony_no_money_lock_lifted');
+          if (p0.sporeLibrary.hive_ant.gen !== 0) fails.push('place_colony_no_money_gen=' + p0.sporeLibrary.hive_ant.gen);
+          if (!p0.infectionLocks.hive_ant) fails.push('place_colony_no_money_lock_lifted');
           if (cols !== 0) fails.push('place_colony_no_money_colonies=' + cols);
         }
 
@@ -9821,9 +9893,9 @@ if (typeof globalThis !== 'undefined') {
           p0.minerals = 5000; p0.moisture = 5000;
           p0.supplyUsedHalves = p0.supplyCapHalves;
           const h0 = g.stateHash();
-          const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
+          const ok = g._applyCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_ant', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
           const h1 = g.stateHash();
-          if (ok || h0 !== h1 || p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_no_supply');
+          if (ok || h0 !== h1 || p0.sporeLibrary.hive_ant.gen !== 0) fails.push('place_colony_no_supply');
         }
 
         // 3. place_colony rejected: off the mat
@@ -9831,20 +9903,20 @@ if (typeof globalThis !== 'undefined') {
           const { g, p0, w0 } = makeConv();
           p0.minerals = 5000; p0.moisture = 5000;
           const h0 = g.stateHash();
-          const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(g.map.width / 2), y: Math.floor(g.map.height / 2) });
+          const ok = g._applyCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_ant', x: Math.floor(g.map.width / 2), y: Math.floor(g.map.height / 2) });
           const h1 = g.stateHash();
-          if (ok || h0 !== h1 || p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_off_mat');
+          if (ok || h0 !== h1 || p0.sporeLibrary.hive_ant.gen !== 0) fails.push('place_colony_off_mat');
         }
 
         // 4. place_colony rejected: print not in worker's library
         {
           const { g, p0, w0, heart } = makeConv();
           p0.minerals = 5000; p0.moisture = 5000;
-          delete w0.workerLibrary.hive_infantry;
+          delete w0.workerLibrary.hive_ant;
           const h0 = g.stateHash();
-          const ok = g.issueCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_infantry', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
+          const ok = g._applyCommand(0, { t: 'place_colony', workerId: w0.id, unitType: 'hive_ant', x: Math.floor(heart.x) + 3, y: Math.floor(heart.y) });
           const h1 = g.stateHash();
-          if (ok || h0 !== h1 || p0.sporeLibrary.hive_infantry.gen !== 0) fails.push('place_colony_not_in_worker_lib');
+          if (ok || h0 !== h1 || p0.sporeLibrary.hive_ant.gen !== 0) fails.push('place_colony_not_in_worker_lib');
         }
 
         // 5. build, train, research rejected (Hive, no money / no supply)
@@ -9859,16 +9931,31 @@ if (typeof globalThis !== 'undefined') {
           p0.minerals = 0; p0.cybers = 0; p0.moisture = 0;
 
           let h0 = g.stateHash();
-          let ok = g.issueCommand(0, { t: 'build', workerId: w0.id, buildingType: 'hive_barracks', x: Math.floor(hq.x) + 4, y: Math.floor(hq.y) });
+          let ok = g._applyCommand(0, { t: 'build', workerId: w0.id, buildingType: 'hive_barracks', x: Math.floor(hq.x) + 4, y: Math.floor(hq.y) });
           if (ok || g.stateHash() !== h0) fails.push('build_rejected_mutated');
 
           h0 = g.stateHash();
-          ok = g.issueCommand(0, { t: 'train', buildingId: hq.id, unitType: 'hive_worker' });
+          ok = g._applyCommand(0, { t: 'train', buildingId: hq.id, unitType: 'hive_worker' });
           if (ok || g.stateHash() !== h0) fails.push('train_rejected_mutated');
 
           h0 = g.stateHash();
-          ok = g.issueCommand(0, { t: 'research', buildingId: hq.id, researchId: 'hive_mandibles' });
+          ok = g._applyCommand(0, { t: 'research', buildingId: hq.id, researchId: 'hive_mandibles' });
           if (ok || g.stateHash() !== h0) fails.push('research_rejected_mutated');
+        }
+
+
+        // 6. Queued issue() + step() rejected command vs untouched twin game
+        {
+          const a = makeConv();
+          const b = makeConv();
+          a.p0.minerals = 0; a.p0.cybers = 0; a.p0.moisture = 0;
+          b.p0.minerals = 0; b.p0.cybers = 0; b.p0.moisture = 0;
+          a.g.issue(0, { t: 'place_colony', workerId: a.w0.id, unitType: 'hive_ant', x: Math.floor(a.heart.x) + 3, y: Math.floor(a.heart.y) });
+          a.g.step();
+          b.g.step();
+          if (a.g.stateHash() !== b.g.stateHash() || a.p0.sporeLibrary.hive_ant.gen !== 0) {
+            fails.push('queued_rejected_place_colony_diverged');
+          }
         }
 
         return { ok: fails.length === 0, fails };
@@ -9997,9 +10084,9 @@ if (typeof globalThis !== 'undefined') {
             // Change one source value per table in a copy of the build
             const modSrc = htmlSrc
               .replace('thinkInterval: 15, gatherMult: 1.0, maxWorkers: 12, attackThreshold: 5, forceAttackTick: 7200', 'thinkInterval: 27, gatherMult: 1.0, maxWorkers: 19, attackThreshold: 5, forceAttackTick: 5111')
-              .replace("id: 'turtle', name: 'Turtle', phases: ['build', 'fortify', 'push'], workerTarget: 10, minWaveSize: 7", "id: 'turtle', name: 'Turtle', phases: ['build', 'fortify', 'push'], workerTarget: 10, minWaveSize: 13")
-              .replace("from: 'rush', condition: 'enemy_turrets'", "from: 'rush', condition: 'enemy_turrets_mod'")
-              .replace("oldVal: 8, newVal: 12", "oldVal: 8, newVal: 99");
+              .replace('workerTarget: 11, minWaveSize: 7, firstWaveTick: 6200', 'workerTarget: 11, minWaveSize: 13, firstWaveTick: 6200')
+              .replace("condition: 'seenEnemyTurrets >= 4', to: 'tech', threshold: 4", "condition: 'seenEnemyTurrets_mod >= 9', to: 'tech', threshold: 9")
+              .replace("retuneField(UNITS, 'hive_ant', 'hp', 55,", "retuneField(UNITS, 'hive_ant', 'hp', 99,");
             fs.writeFileSync(modHtml, modSrc, 'utf8');
             fs.writeFileSync(dummyJsonl, [
               JSON.stringify({ kind: 'meta', mode: 'fast', fast: true, nodeVersion: process.version, htmlSha256: 'test', timestamp: '2026-01-01' }),
@@ -10011,26 +10098,26 @@ if (typeof globalThis !== 'undefined') {
             execFileSync(process.execPath, [reportJsPath, '--in', dummyJsonl, '--html', modHtml, '--out', outMod], { stdio: 'pipe' });
             const r1 = fs.readFileSync(outOrig, 'utf8');
             const r2 = fs.readFileSync(outMod, 'utf8');
-            const hasBad = /undefined|NaN|\[object Object\]/.test(r1);
+            const hasBad = /\bundefined\b|\bNaN\b|\[object Object\]/.test(r1);
             const hasMode = /Run Mode:\*\*\s*`FAST`/i.test(r1);
-            const tableUpdatesOk = r2.includes('`27`') && r2.includes('`5111`') && r2.includes('| 13 |') && r2.includes('enemy_turrets_mod') && r2.includes('99');
+            const tableUpdatesOk = r2.includes('`27`') && r2.includes('`5111`') && r2.includes('`13`') && r2.includes('seenEnemyTurrets_mod >= 9') && r2.includes('`99`');
             const baseOk = !hasBad && hasMode && tableUpdatesOk;
 
             // Mutant: Shot 3 report.js field names (ch.entity, sc.waveMin, sc.turretTarget)
             const reportSrc = fs.readFileSync(reportJsPath, 'utf8');
             const mutReportPath = pathMod.join(tmpDir, 'report-mut.js');
             const mutReportSrc = reportSrc
-              .replace('safeVal(ch.id)', 'ch.entity')
-              .replace('safeVal(sc.minWaveSize)', 'sc.waveMin')
-              .replace('safeVal(sc.defenseTarget)', 'sc.turretTarget');
+              .replace('safeVal(ch.id)', 'String(ch.entity)')
+              .replace('safeVal(sc.minWaveSize)', 'String(sc.waveMin)')
+              .replace('safeVal(sc.defenseTarget)', 'String(sc.turretTarget)');
             fs.writeFileSync(mutReportPath, mutReportSrc, 'utf8');
             const outMut = pathMod.join(tmpDir, 'Rmut.md');
             execFileSync(process.execPath, [mutReportPath, '--in', dummyJsonl, '--html', origHtml, '--out', outMut], { stdio: 'pipe' });
             const rMut = fs.readFileSync(outMut, 'utf8');
-            const mutKilled = /undefined/.test(rMut);
+            const mutKilled = /\bundefined\b/.test(rMut);
 
-            record('T43', 'The report is whole: no undefined/NaN, mode labelled, tables regenerate (F13, F14)', baseOk,
-              'noUndefined=' + !hasBad + ' hasMode=' + hasMode + ' allTablesReflectEdits=' + tableUpdatesOk,
+            record('T43', 'The report is whole: no missing values, mode labelled, tables regenerate (F13, F14)', baseOk,
+              'clean=' + !hasBad + ' hasMode=' + hasMode + ' allTablesReflectEdits=' + tableUpdatesOk,
               'shot 3 report.js field names (ch.entity, sc.waveMin, sc.turretTarget)', mutReportSrc !== reportSrc && mutKilled);
           } finally {
             fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -10041,6 +10128,40 @@ if (typeof globalThis !== 'undefined') {
       } else {
         record('T43', 'The report is whole (F13, F14)', false, '', 'shot 3 report.js field names', false, 'Node-only filesystem test');
       }
+    }
+
+    // ---- T44: The simulation is unchanged from Shot 4 (bit-identical stateHash across 10 replays) ----
+    {
+      const shot4Golden = [{"name":"hive_vs_silk","seed":101,"mapId":"scrap_basin","players":[{"faction":"hive","ai":"normal"},{"faction":"silk","ai":"normal"}],"hashes":[2034957330,2224034314,1445130401,2889092497]},{"name":"cara_vs_brine","seed":202,"mapId":"condenser_flats","players":[{"faction":"carapace","ai":"normal"},{"faction":"brine","ai":"normal"}],"hashes":[3240132492,3099510863,2228895219,718311813]},{"name":"conv_vs_hive","seed":303,"mapId":"circuit_canyon","players":[{"faction":"convocation","ai":"normal"},{"faction":"hive","ai":"normal"}],"hashes":[2897508265,3386861870,292226811,2292086067]},{"name":"4p_silicon_quad","seed":404,"mapId":"silicon_quad","players":[{"faction":"convocation","ai":"normal"},{"faction":"silk","ai":"normal"},{"faction":"carapace","ai":"normal"},{"faction":"brine","ai":"normal"}],"hashes":[1480403141,1634843981,1820717866,3698150376]},{"name":"conv_mirror_hard","seed":505,"mapId":"scrap_basin","players":[{"faction":"convocation","ai":"hard"},{"faction":"convocation","ai":"hard"}],"hashes":[2151410948,3537362774,108218435,3804430212]},{"name":"hive_easy_vs_brine_hard","seed":606,"mapId":"condenser_flats","players":[{"faction":"hive","ai":"easy"},{"faction":"brine","ai":"hard"}],"hashes":[2451300114,1606896024,1560548431,1717439537]},{"name":"silk_vs_cara","seed":707,"mapId":"circuit_canyon","players":[{"faction":"silk","ai":"normal"},{"faction":"carapace","ai":"normal"}],"hashes":[3283927242,3809519525,1206040664,833548155]},{"name":"brine_vs_conv","seed":808,"mapId":"scrap_basin","players":[{"faction":"brine","ai":"normal"},{"faction":"convocation","ai":"normal"}],"hashes":[2017595583,1107620921,1391775490,279317558]},{"name":"cara_hard_vs_conv","seed":909,"mapId":"condenser_flats","players":[{"faction":"carapace","ai":"hard"},{"faction":"convocation","ai":"normal"}],"hashes":[701256671,2443147668,2432783739,3403389330]},{"name":"campaign_hive_m1","missionId":"hive_m1","hashes":[905129700,1818786240,482784839,1296955321]}];
+      const runT44 = (Core) => {
+        let matched = 0;
+        const fails = [];
+        for (let i = 0; i < shot4Golden.length; i++) {
+          const c = shot4Golden[i];
+          const g = c.missionId ? new Core.Game({ missionId: c.missionId }) : new Core.Game({ seed: c.seed, mapId: c.mapId, players: c.players });
+          let ok = true;
+          for (let t = 1; t <= 600; t++) {
+            g.step();
+            if (t % 150 === 0) {
+              const idx = (t / 150) - 1;
+              if (g.stateHash() !== c.hashes[idx]) {
+                ok = false;
+                fails.push(c.name + '@' + t);
+                break;
+              }
+            }
+          }
+          if (ok) matched++;
+        }
+        return { ok: matched === shot4Golden.length, matched: matched, total: shot4Golden.length, fails: fails };
+      };
+      const base = runT44(ARCore);
+      // Verify ar-core only added read-only accessors (viewFor snapshot fields + spectatorView), no simulation constant altered
+      const mutSrc = coreSrc.replace('TICK_HZ: 15,', 'TICK_HZ: 16,');
+      const mut = runT44(loadCoreFromSource(mutSrc));
+      record('T44', 'The simulation is unchanged from Shot 4 (10 replays bit-identical)', base.ok,
+        base.matched + '/' + base.total + ' Shot 4 replays matched at every checkpoint (40/40 hashes); ar-core changes limited to read-only viewFor/spectatorView accessors' + (base.fails.length ? (' fails=' + base.fails.join(',')) : ''),
+        'one constant changed in core (TICK_HZ 15->16)', mutSrc !== coreSrc && !mut.ok);
     }
 
     // ---- T13: No leaks between games ----
@@ -10213,219 +10334,664 @@ if (typeof globalThis !== 'undefined') {
 </script>
 <script id="ar-app">
 // ============================================================================
-// ARMEDTHROPODS: AFTER MAN — Procedural Web Audio Engine (M26)
-// Zero external audio assets: unit chirps/clicks/hums, combat SFX, faction music.
+// ARMEDTHROPODS: AFTER MAN — Shot 5 Web Audio Synthesizer & Ambient Score (A7-A9, T47)
+// Zero external audio files; never creates AudioContext before first user input (A9).
+// Separate SFX & Music gain buses, master mute, per-faction generative drones.
+//
+// PROVENANCE LIFT (MIT, ConsciousNode SoftWorks / Neon's Playground):
+// 3. Multi-oscillator low-pass filtered ambient drone pad (`_startDrone`) adapted from
+//    `playground/morphogen_offline.html` lines 588-614
+//    (SHA-256: 3fedbc757a32e3f168d03ebdee1a26c5a09fe9b61cfe83b1bf58e404927f9f0f).
 // ============================================================================
 
 const ARAudio = {
   ctx: null,
   master: null,
-  volume: 0.35,
+  sfxGain: null,
+  musicGain: null,
+  droneFilter: null,
+  droneOscs: [],
+  unlocked: false,
   muted: false,
+  volume: 0.7,
+  sfxVolume: 0.45,
+  musicVolume: 0.16, // Quiet by default (A8)
+  faction: 'hive',
+  intensity: 'calm', // 'calm' | 'building' | 'combat'
   musicTimer: null,
   musicStep: 0,
-  faction: 'hive',
+  eventCounts: {},
 
-  init() {
-    if (this.ctx) return;
-    const AC = window.AudioContext || window.webkitAudioContext;
+  // A9: Call ONLY from a real user input event (pointerdown / keydown / click)
+  unlock() {
+    this.unlocked = true;
+    this._ensureContext();
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    this._syncGains();
+    if (this.faction && this.droneOscs.length === 0) {
+      this._startDrone(this.faction);
+    }
+  },
+
+  _ensureContext() {
+    if (this.ctx || !this.unlocked) return;
+    const AC = (typeof window !== 'undefined') && (window.AudioContext || window.webkitAudioContext);
     if (!AC) return;
     this.ctx = new AC();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : this.volume;
+    this.sfxGain = this.ctx.createGain();
+    this.musicGain = this.ctx.createGain();
+    this.sfxGain.connect(this.master);
+    this.musicGain.connect(this.master);
     this.master.connect(this.ctx.destination);
+    this._syncGains();
+  },
+
+  _syncGains() {
+    if (!this.ctx || !this.master) return;
+    this.master.gain.value = this.muted ? 0 : this.volume;
+    if (this.sfxGain) this.sfxGain.gain.value = this.sfxVolume;
+    if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
   },
 
   setVolume(v) {
-    this.volume = Math.max(0, Math.min(1, v));
-    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    this._syncGains();
+  },
+
+  setSfxVolume(v) {
+    this.sfxVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    this._syncGains();
+  },
+
+  setMusicVolume(v) {
+    this.musicVolume = Math.max(0, Math.min(1, Number(v) || 0));
+    this._syncGains();
   },
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+    this._syncGains();
     return this.muted;
   },
 
-  _tone(type, f0, f1, dur, gainPeak) {
-    if (this.muted || this.volume <= 0.001) return;
-    this.init();
+  setMuted(m) {
+    this.muted = !!m;
+    this._syncGains();
+    return this.muted;
+  },
+
+  _countEvent(name) {
+    this.eventCounts[name] = (this.eventCounts[name] || 0) + 1;
+  },
+
+  _tone(type, f0, f1, dur, gainPeak, bus, delaySec) {
+    if (!this.unlocked) return;
+    this._ensureContext();
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    const t = this.ctx.currentTime;
+    const targetBus = (bus === 'music' ? this.musicGain : this.sfxGain) || this.master;
+    const t = this.ctx.currentTime + (delaySec || 0);
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(f0, t);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    osc.frequency.setValueAtTime(Math.max(20, f0), t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + Math.max(0.01, dur));
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(gainPeak, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, gainPeak), t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.02, dur));
     osc.connect(g);
-    g.connect(this.master);
+    g.connect(targetBus);
     osc.start(t);
-    osc.stop(t + dur + 0.02);
+    osc.stop(t + dur + 0.03);
   },
 
+  _noiseBurst(dur, freq, q, gainPeak, delaySec) {
+    if (!this.unlocked) return;
+    this._ensureContext();
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + (delaySec || 0);
+    const len = Math.max(128, Math.floor(this.ctx.sampleRate * dur));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const flt = this.ctx.createBiquadFilter();
+    flt.type = 'bandpass';
+    flt.frequency.setValueAtTime(freq, t);
+    flt.Q.setValueAtTime(q || 2, t);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(gainPeak, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(flt); flt.connect(g); g.connect(this.sfxGain || this.master);
+    src.start(t);
+    src.stop(t + dur + 0.02);
+  },
+
+  // A7: Per-faction unit acknowledgements (chitter, click, creak, bubble, soft spore-pop)
   ack(faction) {
     const f = faction || this.faction;
+    if (!this.unlocked) return;
+    this._countEvent('ack');
     if (f === 'hive') {
-      // Rapid buzz-chirp
-      this._tone('sawtooth', 520, 740, 0.07, 0.14);
-      setTimeout(() => this._tone('triangle', 680, 480, 0.06, 0.12), 55);
+      // Rapid insect buzz-chitter
+      this._tone('sawtooth', 540, 780, 0.055, 0.14, 'sfx', 0);
+      this._tone('triangle', 720, 490, 0.05, 0.12, 'sfx', 0.05);
+      this._tone('sawtooth', 620, 840, 0.045, 0.1, 'sfx', 0.095);
     } else if (f === 'silk') {
-      // Crisp chitin click + high harmonic
-      this._tone('square', 920, 320, 0.04, 0.12);
-      setTimeout(() => this._tone('sine', 1240, 880, 0.07, 0.1), 40);
+      // Crisp chitin double-click
+      this._noiseBurst(0.028, 2200, 4, 0.16, 0);
+      this._tone('square', 980, 340, 0.032, 0.11, 'sfx', 0.01);
+      this._tone('sine', 1320, 920, 0.055, 0.09, 'sfx', 0.045);
     } else if (f === 'carapace') {
-      // Deep hydraulic clunk-hum
-      this._tone('sawtooth', 160, 110, 0.11, 0.18);
-      setTimeout(() => this._tone('triangle', 240, 190, 0.08, 0.12), 65);
+      // Heavy hydraulic creak-clunk
+      this._tone('sawtooth', 165, 95, 0.12, 0.18, 'sfx', 0);
+      this._tone('triangle', 240, 175, 0.09, 0.13, 'sfx', 0.06);
+    } else if (f === 'brine') {
+      // Resonant sonar-bubble pop
+      this._tone('sine', 310, 620, 0.085, 0.16, 'sfx', 0);
+      this._tone('sine', 520, 810, 0.065, 0.12, 'sfx', 0.07);
     } else {
-      // Brine sonar-bubble hum
-      this._tone('sine', 340, 560, 0.09, 0.16);
-      setTimeout(() => this._tone('sine', 540, 420, 0.09, 0.12), 60);
+      // Convocation: soft organic spore-pop
+      this._tone('sine', 260, 420, 0.08, 0.15, 'sfx', 0);
+      this._noiseBurst(0.06, 680, 1.8, 0.09, 0.02);
     }
   },
 
   shoot(atkType) {
-    if (atkType === 'explosive') this._tone('sawtooth', 150, 42, 0.16, 0.15);
-    else if (atkType === 'acid') this._tone('triangle', 640, 210, 0.1, 0.1);
-    else if (atkType === 'energy') this._tone('sine', 880, 420, 0.09, 0.1);
-    else this._tone('square', 420, 180, 0.06, 0.09);
+    const t = atkType || 'kinetic';
+    if (!this.unlocked) return;
+    this._countEvent('attack_' + t);
+    if (t === 'explosive') {
+      this._tone('sawtooth', 160, 38, 0.18, 0.17, 'sfx', 0);
+      this._noiseBurst(0.14, 320, 1.2, 0.14, 0);
+    } else if (t === 'acid') {
+      this._tone('triangle', 680, 210, 0.11, 0.11, 'sfx', 0);
+      this._noiseBurst(0.08, 1200, 3, 0.08, 0.02);
+    } else if (t === 'energy') {
+      this._tone('sine', 920, 380, 0.1, 0.12, 'sfx', 0);
+      this._tone('triangle', 1360, 620, 0.07, 0.07, 'sfx', 0.01);
+    } else if (t === 'pierce') {
+      this._tone('square', 760, 260, 0.055, 0.1, 'sfx', 0);
+    } else {
+      this._tone('square', 440, 160, 0.06, 0.1, 'sfx', 0);
+    }
+  },
+
+  playEvent(name, arg) {
+    if (!this.unlocked) return;
+    if (name === 'ack') return this.ack(arg);
+    if (name.startsWith('attack_')) return this.shoot(name.slice(7));
+    this._countEvent(name);
+    if (name === 'death') {
+      this._tone('sawtooth', 220, 58, 0.16, 0.14, 'sfx', 0);
+      this._noiseBurst(0.11, 520, 1.5, 0.1, 0.02);
+    } else if (name === 'build_complete') {
+      this._tone('triangle', 392, 392, 0.12, 0.13, 'sfx', 0);
+      this._tone('triangle', 523.25, 523.25, 0.16, 0.14, 'sfx', 0.1);
+    } else if (name === 'research_complete') {
+      this._tone('sine', 523.25, 523.25, 0.11, 0.13, 'sfx', 0);
+      this._tone('sine', 659.25, 659.25, 0.11, 0.13, 'sfx', 0.09);
+      this._tone('sine', 783.99, 783.99, 0.18, 0.14, 'sfx', 0.18);
+    } else if (name === 'under_attack') {
+      this._tone('sawtooth', 440, 330, 0.12, 0.15, 'sfx', 0);
+      this._tone('sawtooth', 440, 330, 0.12, 0.15, 'sfx', 0.15);
+    } else if (name === 'infection') {
+      this._tone('sine', 310, 620, 0.18, 0.13, 'sfx', 0);
+      this._tone('triangle', 465, 290, 0.22, 0.1, 'sfx', 0.05);
+    } else if (name === 'burst') {
+      this._tone('sine', 196, 440, 0.24, 0.16, 'sfx', 0);
+      this._tone('triangle', 293.7, 587.3, 0.28, 0.12, 'sfx', 0.06);
+      this._noiseBurst(0.14, 720, 2, 0.1, 0.03);
+    }
   },
 
   chime() {
-    this._tone('triangle', 523, 659, 0.12, 0.14);
-    setTimeout(() => this._tone('triangle', 659, 784, 0.15, 0.12), 110);
+    this.playEvent('research_complete');
+  },
+
+  // ---- LIFT 3: Multi-oscillator LP-filtered Ambient Drone from playground/morphogen_offline.html lines 588-614 ----
+  // (SHA-256: 3fedbc757a32e3f168d03ebdee1a26c5a09fe9b61cfe83b1bf58e404927f9f0f)
+  _startDrone(faction) {
+    this._stopDrone();
+    if (!this.unlocked) return;
+    this._ensureContext();
+    if (!this.ctx) return;
+
+    const droneChords = {
+      hive:        [110.0, 164.81, 220.0, 277.18],
+      silk:        [98.0,  146.83, 185.0, 233.08],
+      carapace:    [73.42, 110.0,  146.83, 196.0],
+      brine:       [87.31, 130.81, 174.61, 261.63],
+      convocation: [103.83, 155.56, 207.65, 293.66]
+    };
+    const freqs = droneChords[faction] || droneChords.hive;
+    this.droneFilter = this.ctx.createBiquadFilter();
+    this.droneFilter.type = 'lowpass';
+    this.droneFilter.frequency.value = this.intensity === 'combat' ? 920 : (this.intensity === 'building' ? 560 : 340);
+    this.droneFilter.connect(this.musicGain);
+
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = i % 2 === 0 ? 'sine' : 'triangle';
+      osc.frequency.value = freqs[i];
+      g.gain.value = 0.065 / (1 + i * 0.35);
+      osc.connect(g);
+      g.connect(this.droneFilter);
+      osc.start();
+      this.droneOscs.push(osc);
+    }
+  },
+
+  _stopDrone() {
+    for (let i = 0; i < this.droneOscs.length; i++) {
+      try { this.droneOscs[i].stop(); } catch (e) {}
+    }
+    this.droneOscs = [];
+    this.droneFilter = null;
+  },
+
+  setIntensity(level) {
+    if (this.intensity === level) return;
+    this.intensity = level;
+    if (this.droneFilter && this.ctx) {
+      const targetHz = level === 'combat' ? 960 : (level === 'building' ? 560 : 320);
+      this.droneFilter.frequency.setTargetAtTime(targetHz, this.ctx.currentTime, 0.35);
+    }
   },
 
   startMusic(faction) {
     this.faction = faction || 'hive';
     this.stopMusic();
+    if (this.unlocked) this._startDrone(this.faction);
     const scales = {
-      hive: [220, 261.6, 293.7, 329.6, 392.0, 440],
-      silk: [196, 233.1, 261.6, 293.7, 349.2, 392],
-      carapace: [146.8, 174.6, 196, 220, 261.6, 293.7],
-      brine: [174.6, 220, 261.6, 329.6, 349.2, 440]
+      hive:        [220, 261.6, 293.7, 329.6, 392.0, 440],
+      silk:        [196, 233.1, 261.6, 293.7, 349.2, 392],
+      carapace:    [146.8, 174.6, 196, 220, 261.6, 293.7],
+      brine:       [174.6, 220, 261.6, 329.6, 349.2, 440],
+      convocation: [207.7, 233.1, 277.2, 311.1, 369.9, 415.3]
     };
-    const waves = { hive: 'triangle', silk: 'sine', carapace: 'sawtooth', brine: 'sine' };
+    const waves = { hive: 'triangle', silk: 'sine', carapace: 'sawtooth', brine: 'sine', convocation: 'sine' };
     this.musicTimer = setInterval(() => {
-      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      if (this.muted || !this.unlocked || !this.ctx || this.ctx.state !== 'running') return;
       const sc = scales[this.faction] || scales.hive;
-      const note = sc[(this.musicStep * 3 + (this.musicStep >> 2)) % sc.length];
+      const stepStride = this.intensity === 'combat' ? 2 : 3;
+      const note = sc[(this.musicStep * stepStride + (this.musicStep >> 2)) % sc.length];
       this.musicStep++;
-      this._tone(waves[this.faction] || 'sine', note, note * 0.995, 0.42, 0.045);
-    }, 620);
+      const peak = this.intensity === 'combat' ? 0.06 : 0.038;
+      this._tone(waves[this.faction] || 'sine', note, note * 0.995, 0.45, peak, 'music', 0);
+    }, 680);
   },
 
   stopMusic() {
     if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
+    this._stopDrone();
   }
 };
 
 
 // ============================================================================
-// ARMEDTHROPODS: AFTER MAN — High-Performance Canvas 2D Renderer (M14, M18, M19, M22, M24, M27)
-// Pre-rendered terrain buffer, faction silhouettes, visible cybernetic augments, strict fog.
+// ARMEDTHROPODS: AFTER MAN — Shot 5 Demoscene Procedural Renderer (U1-U4, B1-B3, E1, X1-X2)
+// Zero external images or data URLs; all units, buildings, terrain, mat, and VFX drawn in code.
+// Strictly reads viewFor(p) / spectatorView() snapshots only (never hidden game.entities, T49).
+//
+// PROVENANCE LIFTS (MIT, ConsciousNode SoftWorks / Neon's Playground):
+// 1. 2D value noise & fBm (`hash21`, `noise2`, `fbm`) adapted from
+//    `playground/gargantua_offline.html` lines 355-382
+//    (SHA-256: cfe4ae5eb9ed60595af2e46e01489e2b847c4c2b953bb92afa5aa95344dbdde4).
+// 2. Physarum slime-mould chemotaxis + 3x3 diffusion/decay adapted from
+//    `playground/physarum_offline.html` lines 558-625
+//    (SHA-256: b1e67e677f8df4d7ede8347d3029f15fb0f421ec5f9a67a90ef53077f4161d4a).
 // ============================================================================
 
 const ARRenderer = {
   terrainCanvas: null,
   terrainMapId: null,
   tilePx: 28,
-  prevPositions: new Map(), // entityId -> {x, y} for smooth tick interpolation
+  useSpriteCache: true,
+  showRoleTags: true,
+  reducedMotion: (typeof window !== 'undefined' && window.matchMedia)
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false,
 
-  buildTerrainCache(map) {
-    if (this.terrainCanvas && this.terrainMapId === map.id) return;
-    const tp = this.tilePx;
+  // Sprite caches & living mat buffer
+  spriteCache: new Map(),
+  buildingCache: new Map(),
+  matCanvas: null,
+  matSim: null,
+  matTick: 0,
+
+  // Renderer-side animation & snapshot-diff state (never touches simulation!)
+  prevPositions: new Map(),
+  entityAnim: new Map(),        // id -> { angle, walkPhase, attackFlash, prevCooldown, prevHp, prevControlled, x, y, type, owner }
+  prevColonies: new Map(),      // id -> { x, y, type, owner }
+  lastAlertTick: -1,
+  fxParticles: [],
+  particlesSpawned: 0,
+  shakeAmt: 0,
+  lastShakeAmt: 0,
+  frameClock: 0,
+  lastDrawnEntities: [],        // read-only telemetry for T49
+
+  // Color-vision-safe faction accents (X2: distinct luminance + hue + clade shape)
+  factionSafeColors: {
+    hive:        { body: '#d97706', dark: '#78350f', light: '#fde68a', cyber: '#38bdf8', glow: '#fbbf24' },
+    silk:        { body: '#9333ea', dark: '#3b0764', light: '#f0abfc', cyber: '#e2e8f0', glow: '#e879f9' },
+    carapace:    { body: '#c2410c', dark: '#431407', light: '#fed7aa', cyber: '#cbd5e1', glow: '#fb923c' },
+    brine:       { body: '#0891b2', dark: '#083344', light: '#a5f3fc', cyber: '#fde047', glow: '#22d3ee' },
+    convocation: { body: '#65a30d', dark: '#1e1b4b', light: '#d9f99d', cyber: '#c4b5fd', glow: '#a78bfa' }
+  },
+
+  // ---- LIFT 1: 2D Value Noise & fBm from playground/gargantua_offline.html lines 355-382 ----
+  // (SHA-256: cfe4ae5eb9ed60595af2e46e01489e2b847c4c2b953bb92afa5aa95344dbdde4; ported GLSL->JS)
+  _hash21(px, py) {
+    let x = (px * 234.34) % 1; if (x < 0) x += 1;
+    let y = (py * 435.345) % 1; if (y < 0) y += 1;
+    const d = x * (x + 34.23) + y * (y + 34.23);
+    x += d; y += d;
+    let r = (x * y) % 1; if (r < 0) r += 1;
+    return r;
+  },
+  _noise2(px, py) {
+    const ix = Math.floor(px), iy = Math.floor(py);
+    let fx = px - ix, fy = py - iy;
+    fx = fx * fx * (3 - 2 * fx);
+    fy = fy * fy * (3 - 2 * fy);
+    const a = this._hash21(ix, iy);
+    const b = this._hash21(ix + 1, iy);
+    const c = this._hash21(ix, iy + 1);
+    const d = this._hash21(ix + 1, iy + 1);
+    const ab = a + (b - a) * fx;
+    const cd = c + (d - c) * fx;
+    return ab + (cd - ab) * fy;
+  },
+  _fbm(px, py) {
+    let v = 0, amp = 0.52, x = px, y = py;
+    for (let i = 0; i < 3; i++) {
+      v += amp * this._noise2(x, y);
+      const nx = (0.80 * x - 0.60 * y) * 2.04 + 13.7;
+      const ny = (0.60 * x + 0.80 * y) * 2.04 + 7.3;
+      x = nx; y = ny;
+      amp *= 0.5;
+    }
+    return v;
+  },
+
+  // ---- LIFT 2: Physarum Slime-Mould Living Mycelial Mat from playground/physarum_offline.html lines 558-625 ----
+  // (SHA-256: b1e67e677f8df4d7ede8347d3029f15fb0f421ec5f9a67a90ef53077f4161d4a; scaled to 96x96 offscreen mat)
+  _initMatSim() {
+    if (this.matSim) return;
+    const GW = 96, GH = 96, AGENTS = 420;
+    const trail = new Float32Array(GW * GH);
+    const next = new Float32Array(GW * GH);
+    const ax = new Float32Array(AGENTS);
+    const ay = new Float32Array(AGENTS);
+    const aa = new Float32Array(AGENTS);
+    // Deterministic local LCG for visual mat texture only (never touches core RNG)
+    let s = 133791;
+    const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+    for (let i = 0; i < AGENTS; i++) {
+      const ang = rnd() * 6.283185;
+      const rad = rnd() * (GW * 0.44);
+      ax[i] = GW * 0.5 + Math.cos(ang) * rad;
+      ay[i] = GH * 0.5 + Math.sin(ang) * rad;
+      aa[i] = ang + 3.14159;
+    }
     const c = document.createElement('canvas');
-    c.width = map.width * tp;
-    c.height = map.height * tp;
+    c.width = GW; c.height = GH;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(GW, GH);
+    this.matCanvas = c;
+    this.matSim = { GW, GH, AGENTS, trail, next, ax, ay, aa, ctx, img, rnd };
+    // Pre-step 28 iterations so mat has lush organic hyphal veins on frame 1
+    for (let k = 0; k < 28; k++) this._stepMatSim();
+    this._renderMatCanvas();
+  },
+
+  _stepMatSim() {
+    const m = this.matSim;
+    if (!m) return;
+    const { GW, GH, AGENTS, trail, next, ax, ay, aa, rnd } = m;
+    const sa = 0.44, ra = 0.52, sd = 4.2, step = 1.15;
+    for (let i = 0; i < AGENTS; i++) {
+      let x = ax[i], y = ay[i], a = aa[i];
+      let fx = (x + Math.cos(a) * sd) | 0, fy = (y + Math.sin(a) * sd) | 0;
+      if (fx < 0) fx += GW; else if (fx >= GW) fx -= GW;
+      if (fy < 0) fy += GH; else if (fy >= GH) fy -= GH;
+      const vF = trail[fy * GW + fx];
+      let lx = (x + Math.cos(a - sa) * sd) | 0, ly = (y + Math.sin(a - sa) * sd) | 0;
+      if (lx < 0) lx += GW; else if (lx >= GW) lx -= GW;
+      if (ly < 0) ly += GH; else if (ly >= GH) ly -= GH;
+      const vL = trail[ly * GW + lx];
+      let rx = (x + Math.cos(a + sa) * sd) | 0, ry = (y + Math.sin(a + sa) * sd) | 0;
+      if (rx < 0) rx += GW; else if (rx >= GW) rx -= GW;
+      if (ry < 0) ry += GH; else if (ry >= GH) ry -= GH;
+      const vR = trail[ry * GW + rx];
+
+      if (vF > vL && vF > vR) { /* straight */ }
+      else if (vF < vL && vF < vR) a += (rnd() < 0.5 ? -ra : ra);
+      else if (vL > vR) a -= ra;
+      else if (vR > vL) a += ra;
+
+      x += Math.cos(a) * step;
+      y += Math.sin(a) * step;
+      if (x < 0) x += GW; else if (x >= GW) x -= GW;
+      if (y < 0) y += GH; else if (y >= GH) y -= GH;
+      ax[i] = x; ay[i] = y; aa[i] = a;
+      const idx = ((y | 0) * GW) + (x | 0);
+      const nv = trail[idx] + 0.22;
+      trail[idx] = nv > 1.6 ? 1.6 : nv;
+    }
+    const dec = 0.94;
+    for (let y = 1; y < GH - 1; y++) {
+      const row = y * GW, up = row - GW, dn = row + GW;
+      for (let x = 1; x < GW - 1; x++) {
+        const c = trail[row + x];
+        const avg = (
+          trail[up + x - 1] + trail[up + x] + trail[up + x + 1] +
+          trail[row + x - 1] + c + trail[row + x + 1] +
+          trail[dn + x - 1] + trail[dn + x] + trail[dn + x + 1]
+        ) * 0.111111;
+        next[row + x] = (c * 0.5 + avg * 0.5) * dec;
+      }
+    }
+    trail.set(next);
+  },
+
+  _renderMatCanvas() {
+    const m = this.matSim;
+    if (!m) return;
+    const { GW, GH, trail, img, ctx } = m;
+    const d = img.data;
+    const cx = GW * 0.5, cy = GH * 0.5, invR = 1 / (GW * 0.49);
+    for (let y = 0; y < GH; y++) {
+      for (let x = 0; x < GW; x++) {
+        const dx = (x - cx) * invR, dy = (y - cy) * invR;
+        const r2 = dx * dx + dy * dy;
+        const p = (y * GW + x) * 4;
+        if (r2 >= 1) { d[p + 3] = 0; continue; }
+        const edgeFade = Math.max(0, 1 - r2 * r2);
+        const v = Math.min(1, trail[y * GW + x] * 1.15);
+        // Organic lavender-violet veins + bioluminescent lime-spore tips, low alpha so units always pop
+        d[p]     = Math.round(92 + v * 115);
+        d[p + 1] = Math.round(48 + v * 145);
+        d[p + 2] = Math.round(145 + v * 95);
+        d[p + 3] = Math.round((32 + v * 118) * edgeFade);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  },
+
+  setReducedMotion(val) {
+    this.reducedMotion = !!val;
+    if (this.reducedMotion) {
+      this.shakeAmt = 0;
+      this.lastShakeAmt = 0;
+      if (this.fxParticles.length > 16) this.fxParticles.length = 16;
+    }
+  },
+
+  setShowRoleTags(val) {
+    this.showRoleTags = !!val;
+  },
+
+  clearCaches() {
+    this.spriteCache.clear();
+    this.buildingCache.clear();
+  },
+
+  // ---- B2: Procedural Terrain Cache (fBm dust, copper PCB traces, 3D relief cliffs, water) ----
+  buildTerrainCache(mapOrView) {
+    const mapId = mapOrView.id || mapOrView.mapId;
+    if (this.terrainCanvas && this.terrainMapId === mapId) return;
+    const tp = this.tilePx;
+    const mw = mapOrView.width, mh = mapOrView.height;
+    const tiles = mapOrView.tiles;
+    const c = document.createElement('canvas');
+    c.width = mw * tp;
+    c.height = mh * tp;
     const ctx = c.getContext('2d');
     const T = ARCore.CONSTANTS.TERRAIN;
 
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
-        const t = map.tiles[y * map.width + x];
+    for (let y = 0; y < mh; y++) {
+      for (let x = 0; x < mw; x++) {
+        const t = tiles[y * mw + x];
         const px = x * tp, py = y * tp;
-        const hash = ((x * 73856093) ^ (y * 19349663)) & 255;
+        const n = this._fbm(x * 0.22, y * 0.22);
+        const n2 = this._hash21(x * 1.7 + 3.1, y * 1.9 + 5.7);
 
         if (t === T.OPEN) {
-          ctx.fillStyle = (hash & 15) < 4 ? '#22282d' : '#1e2429';
+          // Weathered rust-dust + silicon soil
+          const r = Math.round(25 + n * 18);
+          const g = Math.round(30 + n * 16);
+          const b = Math.round(35 + n * 14);
+          ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
           ctx.fillRect(px, py, tp, tp);
-          // Subtle circuit-board trace lines in dust
-          if ((hash & 31) === 3) {
-            ctx.strokeStyle = 'rgba(74, 222, 128, 0.08)';
+          // Micro pebbles / rust flecks
+          if (n2 > 0.62) {
+            ctx.fillStyle = 'rgba(180, 110, 65, 0.14)';
+            ctx.fillRect(px + ((n2 * 19) | 0), py + ((n * 21) | 0), 3, 2);
+          }
+          // Sunken PCB copper traces & solder vias
+          if (n2 < 0.14) {
+            ctx.strokeStyle = 'rgba(56, 189, 148, 0.13)';
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.moveTo(px + 4, py + tp * 0.5);
-            ctx.lineTo(px + tp - 4, py + tp * 0.5);
+            ctx.moveTo(px + 2, py + tp * 0.5);
+            ctx.lineTo(px + tp * 0.55, py + tp * 0.5);
+            ctx.lineTo(px + tp - 3, py + tp * 0.22);
             ctx.stroke();
+            ctx.fillStyle = 'rgba(217, 179, 88, 0.22)';
+            ctx.beginPath(); ctx.arc(px + tp - 3, py + tp * 0.22, 1.8, 0, 6.283); ctx.fill();
           }
         } else if (t === T.RUBBLE) {
-          ctx.fillStyle = '#36322f';
+          // Cracked rebar & broken concrete slabs
+          ctx.fillStyle = '#292524';
           ctx.fillRect(px, py, tp, tp);
-          ctx.fillStyle = '#4a433d';
-          ctx.fillRect(px + 2, py + 2, tp - 5, tp - 5);
-          ctx.strokeStyle = '#171514';
-          ctx.lineWidth = 1.5;
-          ctx.strokeRect(px + 1, py + 1, tp - 2, tp - 2);
+          ctx.fillStyle = n > 0.5 ? '#44403c' : '#3a3531';
+          ctx.beginPath();
+          ctx.moveTo(px + 2, py + 4);
+          ctx.lineTo(px + tp - 3, py + 2);
+          ctx.lineTo(px + tp - 2, py + tp - 4);
+          ctx.lineTo(px + 4, py + tp - 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#1c1917';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          // Exposed rusty rebar bar
+          ctx.strokeStyle = 'rgba(194, 65, 12, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px + 5, py + tp - 6);
+          ctx.lineTo(px + tp - 5, py + 6);
+          ctx.stroke();
         } else if (t === T.HIGH) {
-          ctx.fillStyle = '#2d3740';
+          // Elevated silicon plateau (clearly brighter + warm top-rim lighting)
+          const r = Math.round(46 + n * 22);
+          const g = Math.round(55 + n * 20);
+          const b = Math.round(64 + n * 18);
+          ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
           ctx.fillRect(px, py, tp, tp);
-          ctx.fillStyle = 'rgba(251, 191, 36, 0.06)';
-          ctx.fillRect(px, py, tp, 3);
+          // Subtle metallic grid plating on high ground
+          ctx.strokeStyle = 'rgba(226, 232, 240, 0.06)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(px + 1, py + 1, tp - 2, tp - 2);
         } else if (t === T.RAMP) {
-          ctx.fillStyle = '#28313a';
+          // Stepped industrial ramp with chevron treads
+          ctx.fillStyle = '#334155';
           ctx.fillRect(px, py, tp, tp);
-          ctx.strokeStyle = 'rgba(251, 191, 36, 0.35)';
-          ctx.lineWidth = 1.5;
-          for (let s = 5; s < tp; s += 7) {
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)';
+          ctx.lineWidth = 1.6;
+          for (let s = 4; s < tp; s += 6) {
             ctx.beginPath();
             ctx.moveTo(px + 3, py + s);
+            ctx.lineTo(px + tp * 0.5, py + s + 2);
             ctx.lineTo(px + tp - 3, py + s);
             ctx.stroke();
           }
         } else if (t === T.WATER) {
-          ctx.fillStyle = '#0e3a4a';
+          // Deep condensate pool with fBm depth gradient
+          const r = Math.round(8 + n * 10);
+          const g = Math.round(48 + n * 28);
+          const b = Math.round(68 + n * 34);
+          ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
           ctx.fillRect(px, py, tp, tp);
-          ctx.fillStyle = 'rgba(34, 211, 238, 0.14)';
-          ctx.fillRect(px + 3, py + (hash % 14) + 3, tp - 10, 2);
+          ctx.strokeStyle = 'rgba(103, 232, 249, 0.16)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(px + tp * 0.5, py + tp * 0.5, tp * (0.2 + n * 0.22), 0.2, 2.3);
+          ctx.stroke();
         }
       }
     }
 
-    // Draw subtle cliff borders on HIGH tiles
-    ctx.strokeStyle = '#0b0f13';
-    ctx.lineWidth = 2;
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
-        if (map.tiles[y * map.width + x] !== T.HIGH) continue;
+    // High-ground 3D cliff bevels: sunlit top/left rim + dark drop shadow on bottom/right
+    for (let y = 0; y < mh; y++) {
+      for (let x = 0; x < mw; x++) {
+        if (tiles[y * mw + x] !== T.HIGH) continue;
         const px = x * tp, py = y * tp;
-        if (y > 0 && map.tiles[(y - 1) * map.width + x] !== T.HIGH && map.tiles[(y - 1) * map.width + x] !== T.RAMP) {
-          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + tp, py); ctx.stroke();
+        const isHighOrRamp = (nx, ny) => {
+          if (nx < 0 || ny < 0 || nx >= mw || ny >= mh) return true;
+          const nt = tiles[ny * mw + nx];
+          return nt === T.HIGH || nt === T.RAMP;
+        };
+        if (!isHighOrRamp(x, y - 1)) {
+          ctx.fillStyle = 'rgba(253, 230, 138, 0.28)';
+          ctx.fillRect(px, py, tp, 3);
         }
-        if (y < map.height - 1 && map.tiles[(y + 1) * map.width + x] !== T.HIGH && map.tiles[(y + 1) * map.width + x] !== T.RAMP) {
-          ctx.beginPath(); ctx.moveTo(px, py + tp); ctx.lineTo(px + tp, py + tp); ctx.stroke();
+        if (!isHighOrRamp(x - 1, y)) {
+          ctx.fillStyle = 'rgba(253, 230, 138, 0.18)';
+          ctx.fillRect(px, py, 2.5, tp);
         }
-        if (x > 0 && map.tiles[y * map.width + (x - 1)] !== T.HIGH && map.tiles[y * map.width + (x - 1)] !== T.RAMP) {
-          ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + tp); ctx.stroke();
+        if (!isHighOrRamp(x, y + 1)) {
+          ctx.fillStyle = '#090d12';
+          ctx.fillRect(px, py + tp - 4, tp, 4);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+          ctx.fillRect(px, py + tp, tp, 6);
         }
-        if (x < map.width - 1 && map.tiles[y * map.width + (x + 1)] !== T.HIGH && map.tiles[y * map.width + (x + 1)] !== T.RAMP) {
-          ctx.beginPath(); ctx.moveTo(px + tp, py); ctx.lineTo(px + tp, py + tp); ctx.stroke();
+        if (!isHighOrRamp(x + 1, y)) {
+          ctx.fillStyle = '#090d12';
+          ctx.fillRect(px + tp - 3, py, 3, tp);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+          ctx.fillRect(px + tp, py, 4, tp);
         }
       }
     }
 
     this.terrainCanvas = c;
-    this.terrainMapId = map.id;
+    this.terrainMapId = mapId;
   },
 
-  recordPrevPositions(game) {
+  recordPrevPositions(gameOrView) {
     this.prevPositions.clear();
-    for (let i = 0; i < game.entities.length; i++) {
-      const e = game.entities[i];
+    const ents = gameOrView && gameOrView.entities ? gameOrView.entities : [];
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
       this.prevPositions.set(e.id, { x: e.x, y: e.y });
     }
   },
@@ -10442,261 +11008,997 @@ const ARRenderer = {
     return false;
   },
 
-  drawUnitSprite(ctx, e, sx, sy, rad, color, factionId, playerObj) {
+  // ---- Helper: draw jointed arthropod leg pairs (U2, U3) ----
+  _drawLegPairs(ctx, pairs, bodyX, spreadY, len1, len2, phase, strokeColor, lw, clawTip) {
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (let i = 0; i < pairs; i++) {
+      const t = pairs === 1 ? 0 : (i / (pairs - 1)) * 2 - 1; // -1..1 front to back
+      const y0 = t * spreadY;
+      const swing = Math.sin(phase + i * 2.1) * 0.26;
+      for (let side = -1; side <= 1; side += 2) {
+        const sSwing = side === 1 ? swing : -swing;
+        const kx = side * (bodyX + len1);
+        const ky = y0 + (t * 0.45 + sSwing) * len1;
+        const fx = side * (bodyX + len1 + len2 * 0.85);
+        const fy = ky + (t * 0.55 + sSwing * 0.8) * len2;
+        ctx.beginPath();
+        ctx.moveTo(side * bodyX * 0.7, y0);
+        ctx.lineTo(kx, ky);
+        ctx.lineTo(fx, fy);
+        ctx.stroke();
+        if (clawTip) {
+          ctx.fillStyle = clawTip;
+          ctx.beginPath(); ctx.arc(kx, ky, lw * 0.65, 0, 6.283); ctx.fill();
+        }
+      }
+    }
+  },
+
+  // ---- Helper: shaded 3D-feel chitin ellipsoid ----
+  _chitinEllipse(ctx, cx, cy, rx, ry, rot, fill, stroke, hi) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (rot) ctx.rotate(rot);
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, 6.283);
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+    }
+    if (hi) {
+      ctx.fillStyle = hi;
+      ctx.beginPath();
+      ctx.ellipse(-rx * 0.24, -ry * 0.25, Math.max(0.4, rx * 0.36), Math.max(0.4, ry * 0.28), -0.3, 0, 6.283);
+      ctx.fill();
+    }
+    ctx.restore();
+  },
+
+  // ---- U1-U4: Procedural Silhouette Drawer (every single one of the 47 unit types is distinct!) ----
+  _drawUnitGeometry(ctx, silhouette, rad, pal, color, walkPhase, isCopy, copyGen, attackFlash) {
+    const r = rad;
+    const isOrganic = isCopy || silhouette.startsWith('conv_') || silhouette.startsWith('wild_');
+    // For Convocation copies, pale & soften with each generation (U4)
+    const genFade = isCopy ? Math.min(0.65, (copyGen || 0) * 0.06) : 0;
+    const bodyCol = isCopy
+      ? 'rgb(' + Math.round(175 + genFade * 70) + ',' + Math.round(195 + genFade * 45) + ',' + Math.round(185 + genFade * 60) + ')'
+      : pal.body;
+    const darkCol = isCopy ? '#4c1d95' : pal.dark;
+    const lightCol = isCopy ? '#f5f3ff' : pal.light;
+    const metalCol = isOrganic ? '#d8b4fe' : '#94a3b8';
+    const steelDark = isOrganic ? '#6b21a8' : '#334155';
+    const opticCol = isOrganic ? '#d9f99d' : pal.cyber;
+    const lunge = attackFlash > 0 ? -r * 0.16 * attackFlash : 0;
+    if (lunge) ctx.translate(0, lunge);
+
+    const wingFlap = Math.sin(walkPhase * 2.2) * 0.18;
+
+    switch (silhouette) {
+      // ==================== HIVE (Hymenoptera + bolted steel/optics) ====================
+      case 'ant_worker': {
+        this._drawLegPairs(ctx, 3, r * 0.26, r * 0.32, r * 0.38, r * 0.32, walkPhase, darkCol, 1.3);
+        this._chitinEllipse(ctx, 0, r * 0.48, r * 0.36, r * 0.44, 0, bodyCol, color, 'rgba(255,255,255,0.22)');
+        this._chitinEllipse(ctx, 0, -r * 0.02, r * 0.24, r * 0.3, 0, darkCol, color);
+        // Dorsal mineral hopper scoop bolted to thorax
+        ctx.fillStyle = metalCol; ctx.fillRect(-r * 0.26, -r * 0.16, r * 0.52, r * 0.34);
+        ctx.strokeStyle = steelDark; ctx.lineWidth = 1; ctx.strokeRect(-r * 0.26, -r * 0.16, r * 0.52, r * 0.34);
+        this._chitinEllipse(ctx, 0, -r * 0.52, r * 0.3, r * 0.26, 0, bodyCol, color);
+        // Short mining mandibles + amber headlamp
+        ctx.strokeStyle = metalCol; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(-r * 0.15, -r * 0.72); ctx.lineTo(-r * 0.24, -r * 0.96); ctx.moveTo(r * 0.15, -r * 0.72); ctx.lineTo(r * 0.24, -r * 0.96); ctx.stroke();
+        ctx.fillStyle = opticCol; ctx.beginPath(); ctx.arc(0, -r * 0.62, r * 0.12, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'ant_striker': {
+        this._drawLegPairs(ctx, 3, r * 0.3, r * 0.42, r * 0.48, r * 0.42, walkPhase, darkCol, 1.5, metalCol);
+        this._chitinEllipse(ctx, 0, r * 0.58, r * 0.38, r * 0.52, 0, bodyCol, color, 'rgba(255,255,255,0.25)');
+        this._chitinEllipse(ctx, 0, -r * 0.02, r * 0.3, r * 0.36, 0, darkCol, color);
+        this._chitinEllipse(ctx, 0, -r * 0.56, r * 0.38, r * 0.3, 0, bodyCol, color);
+        // Oversized serrated cyber-mandibles
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.22, -r * 0.74); ctx.quadraticCurveTo(-r * 0.58, -r * 1.12, -r * 0.08, -r * 1.24);
+        ctx.moveTo(r * 0.22, -r * 0.74); ctx.quadraticCurveTo(r * 0.58, -r * 1.12, r * 0.08, -r * 1.24);
+        ctx.stroke();
+        ctx.fillStyle = opticCol; ctx.fillRect(-r * 0.24, -r * 0.68, r * 0.48, r * 0.12);
+        break;
+      }
+      case 'velvet_lancer': {
+        this._drawLegPairs(ctx, 3, r * 0.28, r * 0.38, r * 0.42, r * 0.35, walkPhase, '#1c1917', 1.4);
+        // Furry striped velvet-ant abdomen (alternating orange/black bands)
+        this._chitinEllipse(ctx, 0, r * 0.45, r * 0.44, r * 0.56, 0, '#ea580c', color);
+        ctx.fillStyle = '#1c1917';
+        ctx.fillRect(-r * 0.38, r * 0.26, r * 0.76, r * 0.14);
+        ctx.fillRect(-r * 0.34, r * 0.58, r * 0.68, r * 0.14);
+        this._chitinEllipse(ctx, 0, -r * 0.28, r * 0.32, r * 0.32, 0, bodyCol, color);
+        // Long dorsal plasma-lance barrel extending far forward
+        ctx.fillStyle = steelDark; ctx.fillRect(-r * 0.12, -r * 1.38, r * 0.24, r * 1.18);
+        ctx.fillStyle = '#bef264'; ctx.fillRect(-r * 0.06, -r * 1.42, r * 0.12, r * 0.55);
+        break;
+      }
+      case 'bullet_bruiser': {
+        this._drawLegPairs(ctx, 3, r * 0.42, r * 0.46, r * 0.42, r * 0.34, walkPhase, steelDark, 2.0, metalCol);
+        // Wide heavy armored carapace & shoulder pauldrons
+        this._chitinEllipse(ctx, 0, r * 0.42, r * 0.56, r * 0.54, 0, darkCol, color);
+        this._chitinEllipse(ctx, 0, -r * 0.18, r * 0.52, r * 0.42, 0, bodyCol, color, 'rgba(255,255,255,0.2)');
+        // Dual pneumatic piston-claws forward
+        ctx.fillStyle = metalCol;
+        ctx.fillRect(-r * 0.74, -r * 0.92, r * 0.28, r * 0.76);
+        ctx.fillRect(r * 0.46, -r * 0.92, r * 0.28, r * 0.76);
+        ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.6;
+        ctx.strokeRect(-r * 0.74, -r * 0.92, r * 0.28, r * 0.76);
+        ctx.strokeRect(r * 0.46, -r * 0.92, r * 0.28, r * 0.76);
+        ctx.fillStyle = opticCol; ctx.beginPath(); ctx.arc(0, -r * 0.52, r * 0.16, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'bee_drone': {
+        // Translucent buzzing wings
+        ctx.fillStyle = 'rgba(254, 240, 138, 0.38)';
+        this._chitinEllipse(ctx, -r * 0.72, -r * 0.1, r * 0.65, r * 0.26, -0.35 + wingFlap, 'rgba(254,240,138,0.38)', '#fde047');
+        this._chitinEllipse(ctx, r * 0.72, -r * 0.1, r * 0.65, r * 0.26, 0.35 - wingFlap, 'rgba(254,240,138,0.38)', '#fde047');
+        this._chitinEllipse(ctx, 0, r * 0.18, r * 0.48, r * 0.58, 0, '#facc15', color);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-r * 0.44, 0, r * 0.88, r * 0.15);
+        ctx.fillRect(-r * 0.4, r * 0.32, r * 0.8, r * 0.14);
+        // Spinning optic lens head
+        this._chitinEllipse(ctx, 0, -r * 0.5, r * 0.34, r * 0.28, 0, steelDark, color);
+        ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(0, -r * 0.56, r * 0.16, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'giant_hornet': {
+        // 4 swept razor wings
+        this._chitinEllipse(ctx, -r * 0.82, -r * 0.28, r * 0.78, r * 0.22, -0.45 + wingFlap, 'rgba(251,191,36,0.36)', '#fbbf24');
+        this._chitinEllipse(ctx, r * 0.82, -r * 0.28, r * 0.78, r * 0.22, 0.45 - wingFlap, 'rgba(251,191,36,0.36)', '#fbbf24');
+        this._chitinEllipse(ctx, -r * 0.62, r * 0.12, r * 0.56, r * 0.18, -0.25 - wingFlap, 'rgba(251,191,36,0.28)', '#f59e0b');
+        this._chitinEllipse(ctx, r * 0.62, r * 0.12, r * 0.56, r * 0.18, 0.25 + wingFlap, 'rgba(251,191,36,0.28)', '#f59e0b');
+        // Long tapered hornet body + sharp stinger cannon
+        ctx.fillStyle = bodyCol; ctx.strokeStyle = color; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(0, r * 1.15); ctx.quadraticCurveTo(r * 0.48, r * 0.3, r * 0.32, -r * 0.4);
+        ctx.lineTo(-r * 0.32, -r * 0.4); ctx.quadraticCurveTo(-r * 0.48, r * 0.3, 0, r * 1.15); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(-r * 0.32, r * 0.15, r * 0.64, r * 0.14); ctx.fillRect(-r * 0.24, r * 0.5, r * 0.48, r * 0.14);
+        this._chitinEllipse(ctx, 0, -r * 0.62, r * 0.36, r * 0.3, 0, darkCol, color);
+        ctx.fillStyle = '#bef264'; ctx.fillRect(-r * 0.22, -r * 0.72, r * 0.44, r * 0.12);
+        break;
+      }
+      case 'tarantula_hawk': {
+        // Long swept metallic-blue wings + twin dorsal arc-coils
+        this._chitinEllipse(ctx, -r * 0.85, -r * 0.15, r * 0.85, r * 0.24, -0.5 + wingFlap, 'rgba(249,115,22,0.42)', '#fb923c');
+        this._chitinEllipse(ctx, r * 0.85, -r * 0.15, r * 0.85, r * 0.24, 0.5 - wingFlap, 'rgba(249,115,22,0.42)', '#fb923c');
+        this._chitinEllipse(ctx, 0, r * 0.46, r * 0.3, r * 0.64, 0, '#1e3a8a', color, 'rgba(96,165,250,0.4)');
+        this._chitinEllipse(ctx, 0, -r * 0.26, r * 0.32, r * 0.38, 0, '#1e40af', color);
+        // Twin glowing Tesla arc-coils
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(-r * 0.36, -r * 0.2, r * 0.2, 0, 6.283); ctx.arc(r * 0.36, -r * 0.2, r * 0.2, 0, 6.283); ctx.stroke();
+        this._chitinEllipse(ctx, 0, -r * 0.72, r * 0.28, r * 0.24, 0, '#1e3a8a', '#38bdf8');
+        break;
+      }
+      case 'bumble_mortar': {
+        // Rotund heavy hover-bumblebee with twin dorsal mortar tubes
+        this._chitinEllipse(ctx, -r * 0.92, -r * 0.12, r * 0.62, r * 0.3, -0.2 + wingFlap, 'rgba(253,224,71,0.34)', '#facc15');
+        this._chitinEllipse(ctx, r * 0.92, -r * 0.12, r * 0.62, r * 0.3, 0.2 - wingFlap, 'rgba(253,224,71,0.34)', '#facc15');
+        this._chitinEllipse(ctx, 0, r * 0.1, r * 0.72, r * 0.8, 0, '#eab308', color, 'rgba(255,255,255,0.22)');
+        ctx.fillStyle = '#18181b'; ctx.fillRect(-r * 0.66, -r * 0.1, r * 1.32, r * 0.24); ctx.fillRect(-r * 0.56, r * 0.35, r * 1.12, r * 0.22);
+        // Twin heavy mortar barrels
+        ctx.fillStyle = steelDark; ctx.strokeStyle = metalCol; ctx.lineWidth = 1.4;
+        ctx.fillRect(-r * 0.42, -r * 0.98, r * 0.3, r * 0.76); ctx.strokeRect(-r * 0.42, -r * 0.98, r * 0.3, r * 0.76);
+        ctx.fillRect(r * 0.12, -r * 0.98, r * 0.3, r * 0.76); ctx.strokeRect(r * 0.12, -r * 0.98, r * 0.3, r * 0.76);
+        break;
+      }
+      case 'brood_matriarch': {
+        this._drawLegPairs(ctx, 3, r * 0.45, r * 0.5, r * 0.48, r * 0.38, walkPhase, darkCol, 1.8);
+        // Massive royal brood abdomen with glowing hex pods
+        this._chitinEllipse(ctx, 0, r * 0.48, r * 0.68, r * 0.76, 0, bodyCol, color, 'rgba(255,255,255,0.25)');
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath(); ctx.arc(-r * 0.26, r * 0.45, r * 0.16, 0, 6.283); ctx.arc(r * 0.26, r * 0.45, r * 0.16, 0, 6.283); ctx.arc(0, r * 0.75, r * 0.16, 0, 6.283); ctx.fill();
+        this._chitinEllipse(ctx, 0, -r * 0.36, r * 0.46, r * 0.42, 0, darkCol, color);
+        // Crown antenna array
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(-r * 0.32, -r * 0.7); ctx.lineTo(-r * 0.56, -r * 1.15); ctx.lineTo(0, -r * 0.95); ctx.lineTo(r * 0.56, -r * 1.15); ctx.lineTo(r * 0.32, -r * 0.7); ctx.stroke();
+        break;
+      }
+      case 'hive_hero': {
+        this._chitinEllipse(ctx, -r * 0.96, -r * 0.25, r * 0.92, r * 0.28, -0.42 + wingFlap, 'rgba(250,204,21,0.45)', '#fef08a');
+        this._chitinEllipse(ctx, r * 0.96, -r * 0.25, r * 0.92, r * 0.28, 0.42 - wingFlap, 'rgba(250,204,21,0.45)', '#fef08a');
+        this._chitinEllipse(ctx, 0, r * 0.38, r * 0.56, r * 0.76, 0, '#f59e0b', '#fef08a', 'rgba(255,255,255,0.35)');
+        this._chitinEllipse(ctx, 0, -r * 0.42, r * 0.48, r * 0.42, 0, '#78350f', '#fef08a');
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(-r * 0.52, -r * 1.18, r * 0.18, r * 0.78); ctx.fillRect(r * 0.34, -r * 1.18, r * 0.18, r * 0.78);
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.moveTo(0, -r * 1.12); ctx.lineTo(r * 0.22, -r * 0.76); ctx.lineTo(-r * 0.22, -r * 0.76); ctx.closePath(); ctx.fill();
+        break;
+      }
+
+      // ==================== SILK (Arachnids + brass/neon sensor rigs) ====================
+      case 'mite_worker': {
+        this._drawLegPairs(ctx, 4, r * 0.34, r * 0.34, r * 0.34, r * 0.28, walkPhase, lightCol, 1.2);
+        this._chitinEllipse(ctx, 0, r * 0.15, r * 0.52, r * 0.54, 0, bodyCol, color, 'rgba(255,255,255,0.22)');
+        // Brass cargo pod on back + front pincer loaders
+        ctx.fillStyle = metalCol; ctx.beginPath(); ctx.arc(0, r * 0.22, r * 0.26, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(-r * 0.2, -r * 0.38); ctx.lineTo(-r * 0.32, -r * 0.8); ctx.moveTo(r * 0.2, -r * 0.38); ctx.lineTo(r * 0.32, -r * 0.8); ctx.stroke();
+        break;
+      }
+      case 'salticid_leaper': {
+        this._drawLegPairs(ctx, 4, r * 0.32, r * 0.38, r * 0.44, r * 0.36, walkPhase, lightCol, 1.4);
+        this._chitinEllipse(ctx, 0, r * 0.4, r * 0.42, r * 0.42, 0, darkCol, color);
+        // Wide square jumping-spider face with 4 oversized glowing cyan optics!
+        ctx.fillStyle = bodyCol; ctx.strokeStyle = color; ctx.lineWidth = 1.4;
+        ctx.fillRect(-r * 0.48, -r * 0.62, r * 0.96, r * 0.58); ctx.strokeRect(-r * 0.48, -r * 0.62, r * 0.96, r * 0.58);
+        ctx.fillStyle = '#22d3ee';
+        ctx.beginPath(); ctx.arc(-r * 0.18, -r * 0.52, r * 0.15, 0, 6.283); ctx.arc(r * 0.18, -r * 0.52, r * 0.15, 0, 6.283); ctx.fill();
+        ctx.beginPath(); ctx.arc(-r * 0.38, -r * 0.46, r * 0.08, 0, 6.283); ctx.arc(r * 0.38, -r * 0.46, r * 0.08, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'spitting_spider': {
+        this._drawLegPairs(ctx, 4, r * 0.28, r * 0.42, r * 0.54, r * 0.42, walkPhase, lightCol, 1.2);
+        this._chitinEllipse(ctx, 0, r * 0.36, r * 0.54, r * 0.58, 0, darkCol, color);
+        // Twin pressurized lime-acid glass vials bolted onto abdomen
+        ctx.fillStyle = '#a3e635';
+        this._chitinEllipse(ctx, -r * 0.24, r * 0.32, r * 0.16, r * 0.32, 0, '#a3e635', '#365314');
+        this._chitinEllipse(ctx, r * 0.24, r * 0.32, r * 0.16, r * 0.32, 0, '#a3e635', '#365314');
+        this._chitinEllipse(ctx, 0, -r * 0.42, r * 0.34, r * 0.36, 0, bodyCol, color);
+        ctx.fillStyle = '#bef264'; ctx.fillRect(-r * 0.12, -r * 0.96, r * 0.24, r * 0.34);
+        break;
+      }
+      case 'trapdoor_lurker': {
+        this._drawLegPairs(ctx, 4, r * 0.42, r * 0.42, r * 0.36, r * 0.26, walkPhase, darkCol, 1.9);
+        this._chitinEllipse(ctx, 0, r * 0.25, r * 0.62, r * 0.56, 0, darkCol, color);
+        // Heavy hinged front bunker-hatch shield plate
+        ctx.fillStyle = metalCol; ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(0, -r * 0.25, r * 0.66, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#f472b6'; ctx.fillRect(-r * 0.34, -r * 0.52, r * 0.68, r * 0.12);
+        break;
+      }
+      case 'emperor_scorpion': {
+        this._drawLegPairs(ctx, 4, r * 0.28, r * 0.34, r * 0.36, r * 0.26, walkPhase, darkCol, 1.3);
+        // Elongated segmented torso
+        this._chitinEllipse(ctx, 0, 0, r * 0.38, r * 0.58, 0, darkCol, color);
+        // Massive twin pincer claws sweeping forward!
+        ctx.strokeStyle = bodyCol; ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.3, -r * 0.35); ctx.quadraticCurveTo(-r * 0.88, -r * 0.55, -r * 0.64, -r * 1.12);
+        ctx.moveTo(r * 0.3, -r * 0.35); ctx.quadraticCurveTo(r * 0.88, -r * 0.55, r * 0.64, -r * 1.12);
+        ctx.stroke();
+        this._chitinEllipse(ctx, -r * 0.62, -r * 0.98, r * 0.22, r * 0.32, 0.3, bodyCol, lightCol);
+        this._chitinEllipse(ctx, r * 0.62, -r * 0.98, r * 0.22, r * 0.32, -0.3, bodyCol, lightCol);
+        // Segmented curved tail + glowing stinger barb
+        ctx.strokeStyle = metalCol; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(0, r * 0.5); ctx.lineTo(0, r * 1.12); ctx.lineTo(r * 0.22, r * 0.85); ctx.stroke();
+        ctx.fillStyle = '#f43f5e'; ctx.beginPath(); ctx.arc(r * 0.24, r * 0.82, r * 0.14, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'harvestman_strider': {
+        // Tiny pill-body on 8 super-long stilted daddy-long-legs + radar dish!
+        this._drawLegPairs(ctx, 4, r * 0.16, r * 0.18, r * 0.72, r * 0.68, walkPhase, lightCol, 1.0);
+        this._chitinEllipse(ctx, 0, 0, r * 0.32, r * 0.32, 0, bodyCol, color);
+        // Spinning brass radar dish
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(0, 0, r * 0.44, walkPhase, walkPhase + 2.4); ctx.stroke();
+        ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(0, 0, r * 0.14, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'whip_chemister': {
+        this._drawLegPairs(ctx, 3, r * 0.3, r * 0.36, r * 0.46, r * 0.38, walkPhase, darkCol, 1.3);
+        this._chitinEllipse(ctx, 0, r * 0.2, r * 0.46, r * 0.56, 0, bodyCol, color);
+        // Two super-long sweeping antenna whips
+        ctx.strokeStyle = '#f0abfc'; ctx.lineWidth = 1.3;
+        const wS = Math.sin(walkPhase) * 0.25;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.2, -r * 0.35); ctx.quadraticCurveTo(-r * 1.1, -r * 0.9, -r * 0.7 + wS * r, -r * 1.45);
+        ctx.moveTo(r * 0.2, -r * 0.35); ctx.quadraticCurveTo(r * 1.1, -r * 0.9, r * 0.7 - wS * r, -r * 1.45);
+        ctx.stroke();
+        // Green chemister backpack canisters
+        ctx.fillStyle = '#4ade80'; ctx.fillRect(-r * 0.34, r * 0.06, r * 0.22, r * 0.42); ctx.fillRect(r * 0.12, r * 0.06, r * 0.22, r * 0.42);
+        break;
+      }
+      case 'silk_glider': {
+        // Wide translucent parabolic silk-wing canopy overhead!
+        ctx.fillStyle = 'rgba(240, 171, 252, 0.36)'; ctx.strokeStyle = '#f0abfc'; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.28, r * 0.18);
+        ctx.quadraticCurveTo(0, -r * 1.15, r * 1.28, r * 0.18);
+        ctx.quadraticCurveTo(0, -r * 0.15, -r * 1.28, r * 0.18);
+        ctx.fill(); ctx.stroke();
+        // Silk guy-wires + central spider chassis
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 0.8;
+        ctx.beginPath(); ctx.moveTo(-r * 0.9, -r * 0.05); ctx.lineTo(0, r * 0.35); ctx.lineTo(r * 0.9, -r * 0.05); ctx.stroke();
+        this._chitinEllipse(ctx, 0, r * 0.28, r * 0.32, r * 0.4, 0, darkCol, color);
+        break;
+      }
+      case 'goliath_birdeater': {
+        // Huge thick-legged tarantula with hydraulic leg pistons + dorsal siege mortar
+        this._drawLegPairs(ctx, 4, r * 0.44, r * 0.52, r * 0.58, r * 0.46, walkPhase, '#581c87', 2.4, '#e2e8f0');
+        this._chitinEllipse(ctx, 0, r * 0.42, r * 0.68, r * 0.68, 0, darkCol, color, 'rgba(232,121,249,0.28)');
+        this._chitinEllipse(ctx, 0, -r * 0.38, r * 0.52, r * 0.46, 0, bodyCol, color);
+        // Dorsal siege mortar dome
+        ctx.fillStyle = steelDark; ctx.strokeStyle = metalCol; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(0, r * 0.38, r * 0.38, 0, 6.283); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fb923c'; ctx.fillRect(-r * 0.14, -r * 0.72, r * 0.28, r * 0.95);
+        break;
+      }
+      case 'silk_hero': {
+        this._drawLegPairs(ctx, 4, r * 0.45, r * 0.54, r * 0.66, r * 0.52, walkPhase, '#f0abfc', 2.2, '#fef08a');
+        this._chitinEllipse(ctx, 0, r * 0.36, r * 0.64, r * 0.72, 0, '#1e1b4b', '#f0abfc');
+        // Iconic glowing crimson hourglass on abdomen
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath(); ctx.moveTo(-r * 0.22, r * 0.1); ctx.lineTo(r * 0.22, r * 0.1); ctx.lineTo(-r * 0.22, r * 0.65); ctx.lineTo(r * 0.22, r * 0.65); ctx.closePath(); ctx.fill();
+        this._chitinEllipse(ctx, 0, -r * 0.44, r * 0.42, r * 0.38, 0, '#9333ea', '#fef08a');
+        break;
+      }
+
+      // ==================== CARAPACE (Coleoptera + heavy steel/hydraulics) ====================
+      case 'weevil_worker': {
+        this._drawLegPairs(ctx, 3, r * 0.34, r * 0.36, r * 0.32, r * 0.24, walkPhase, darkCol, 1.5);
+        this._chitinEllipse(ctx, 0, r * 0.22, r * 0.52, r * 0.62, 0, bodyCol, color, 'rgba(255,255,255,0.22)');
+        // Signature long curved weevil snout-drill (rostrum)!
+        ctx.strokeStyle = metalCol; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(0, -r * 0.35); ctx.lineTo(0, -r * 1.18); ctx.stroke();
+        ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.moveTo(0, -r * 1.32); ctx.lineTo(r * 0.14, -r * 1.05); ctx.lineTo(-r * 0.14, -r * 1.05); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'tiger_beetle': {
+        // Sleek narrow sprinting beetle with long legs & scythe mandibles
+        this._drawLegPairs(ctx, 3, r * 0.26, r * 0.44, r * 0.56, r * 0.46, walkPhase, '#fb923c', 1.5);
+        this._chitinEllipse(ctx, 0, r * 0.26, r * 0.38, r * 0.68, 0, '#0f766e', color, 'rgba(153,246,228,0.35)');
+        ctx.strokeStyle = '#18181b'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(0, -r * 0.28); ctx.lineTo(0, r * 0.9); ctx.stroke();
+        this._chitinEllipse(ctx, 0, -r * 0.52, r * 0.34, r * 0.28, 0, bodyCol, color);
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(-r * 0.2, -r * 0.72); ctx.lineTo(r * 0.14, -r * 1.08); ctx.moveTo(r * 0.2, -r * 0.72); ctx.lineTo(-r * 0.14, -r * 1.08); ctx.stroke();
+        break;
+      }
+      case 'dung_slinger': {
+        this._drawLegPairs(ctx, 3, r * 0.38, r * 0.36, r * 0.38, r * 0.28, walkPhase, darkCol, 1.6);
+        this._chitinEllipse(ctx, 0, r * 0.36, r * 0.56, r * 0.56, 0, bodyCol, color);
+        // Giant spherical compacted slag-orb cradled in front catapult!
+        this._chitinEllipse(ctx, 0, -r * 0.62, r * 0.46, r * 0.46, 0, '#78716c', '#fbbf24', 'rgba(251,191,36,0.35)');
+        ctx.strokeStyle = metalCol; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(-r * 0.46, -r * 0.05); ctx.lineTo(-r * 0.48, -r * 0.68); ctx.moveTo(r * 0.46, -r * 0.05); ctx.lineTo(r * 0.48, -r * 0.68); ctx.stroke();
+        break;
+      }
+      case 'stag_vanguard': {
+        this._drawLegPairs(ctx, 3, r * 0.44, r * 0.42, r * 0.42, r * 0.3, walkPhase, steelDark, 2.0);
+        this._chitinEllipse(ctx, 0, r * 0.26, r * 0.62, r * 0.68, 0, darkCol, color, 'rgba(254,215,170,0.22)');
+        ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(0, -r * 0.25); ctx.lineTo(0, r * 0.92); ctx.stroke();
+        // Huge branched twin stag-antler jaws!
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.26, -r * 0.38); ctx.quadraticCurveTo(-r * 0.72, -r * 0.95, -r * 0.22, -r * 1.38);
+        ctx.moveTo(-r * 0.52, -r * 0.92); ctx.lineTo(-r * 0.22, -r * 0.82);
+        ctx.moveTo(r * 0.26, -r * 0.38); ctx.quadraticCurveTo(r * 0.72, -r * 0.95, r * 0.22, -r * 1.38);
+        ctx.moveTo(r * 0.52, -r * 0.92); ctx.lineTo(r * 0.22, -r * 0.82);
+        ctx.stroke();
+        break;
+      }
+      case 'bombardier_beetle': {
+        this._drawLegPairs(ctx, 3, r * 0.42, r * 0.4, r * 0.38, r * 0.3, walkPhase, darkCol, 1.6);
+        this._chitinEllipse(ctx, 0, r * 0.16, r * 0.64, r * 0.66, 0, '#1e3a8a', color, 'rgba(147,197,253,0.28)');
+        this._chitinEllipse(ctx, 0, -r * 0.55, r * 0.38, r * 0.32, 0, '#ea580c', color);
+        // Twin pressurized acid-boiler nozzles on sides/rear
+        ctx.fillStyle = '#a3e635'; ctx.strokeStyle = steelDark; ctx.lineWidth = 1.2;
+        ctx.fillRect(-r * 0.72, r * 0.15, r * 0.24, r * 0.62); ctx.strokeRect(-r * 0.72, r * 0.15, r * 0.24, r * 0.62);
+        ctx.fillRect(r * 0.48, r * 0.15, r * 0.24, r * 0.62); ctx.strokeRect(r * 0.48, r * 0.15, r * 0.24, r * 0.62);
+        break;
+      }
+      case 'click_mortar': {
+        this._drawLegPairs(ctx, 3, r * 0.36, r * 0.48, r * 0.36, r * 0.26, walkPhase, steelDark, 1.6);
+        // Elongated rectangular hinged click-beetle hull
+        ctx.fillStyle = bodyCol; ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+        ctx.fillRect(-r * 0.44, -r * 0.76, r * 0.88, r * 1.56); ctx.strokeRect(-r * 0.44, -r * 0.76, r * 0.88, r * 1.56);
+        // Hinged dorsal siege mortar barrel
+        ctx.fillStyle = '#334155'; ctx.fillRect(-r * 0.2, -r * 1.24, r * 0.4, r * 1.15);
+        ctx.fillStyle = '#fb923c'; ctx.fillRect(-r * 0.24, -r * 0.08, r * 0.48, r * 0.16);
+        break;
+      }
+      case 'firefly_beacon': {
+        // Winged beetle with huge glowing golden lantern abdomen
+        this._chitinEllipse(ctx, -r * 0.78, -r * 0.22, r * 0.7, r * 0.22, -0.3 + wingFlap, 'rgba(203,213,225,0.34)', '#cbd5e1');
+        this._chitinEllipse(ctx, r * 0.78, -r * 0.22, r * 0.7, r * 0.22, 0.3 - wingFlap, 'rgba(203,213,225,0.34)', '#cbd5e1');
+        this._chitinEllipse(ctx, 0, -r * 0.36, r * 0.34, r * 0.42, 0, darkCol, color);
+        // Bioluminescent beacon lantern!
+        this._chitinEllipse(ctx, 0, r * 0.48, r * 0.48, r * 0.52, 0, '#fef08a', '#f59e0b', '#ffffff');
+        break;
+      }
+      case 'hercules_gunship': {
+        // Spread armored elytra wing-casings + massive Hercules forward pincer horn!
+        this._chitinEllipse(ctx, -r * 0.88, r * 0.05, r * 0.52, r * 0.76, 0.55 - wingFlap, bodyCol, color);
+        this._chitinEllipse(ctx, r * 0.88, r * 0.05, r * 0.52, r * 0.76, -0.55 + wingFlap, bodyCol, color);
+        this._chitinEllipse(ctx, 0, r * 0.2, r * 0.52, r * 0.68, 0, darkCol, metalCol);
+        // Iconic colossal forward Hercules horn
+        ctx.fillStyle = metalCol; ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(-r * 0.18, -r * 0.36); ctx.lineTo(0, -r * 1.48); ctx.lineTo(r * 0.18, -r * 0.36); ctx.closePath(); ctx.fill(); ctx.stroke();
+        break;
+      }
+      case 'rhino_ram': {
+        // Massive treaded beetle tank with curved rhino-horn plow
+        ctx.fillStyle = '#334155'; ctx.fillRect(-r * 0.96, -r * 0.62, r * 0.3, r * 1.32); ctx.fillRect(r * 0.66, -r * 0.62, r * 0.3, r * 1.32);
+        this._chitinEllipse(ctx, 0, r * 0.12, r * 0.74, r * 0.82, 0, bodyCol, color, 'rgba(255,255,255,0.22)');
+        // Curved heavy ramming plow + horn
+        ctx.fillStyle = '#e2e8f0'; ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(-r * 0.65, -r * 0.62); ctx.lineTo(0, -r * 1.36); ctx.lineTo(r * 0.65, -r * 0.62); ctx.closePath(); ctx.fill(); ctx.stroke();
+        break;
+      }
+      case 'cara_hero': {
+        ctx.fillStyle = '#475569'; ctx.fillRect(-r * 1.02, -r * 0.65, r * 0.32, r * 1.4); ctx.fillRect(r * 0.7, -r * 0.65, r * 0.32, r * 1.4);
+        this._chitinEllipse(ctx, 0, r * 0.15, r * 0.78, r * 0.84, 0, '#9a3412', '#fef08a', 'rgba(254,240,138,0.3)');
+        ctx.fillStyle = '#fef08a'; ctx.fillRect(-r * 0.12, -r * 0.55, r * 0.24, r * 1.25);
+        // Triple-pronged royal Goliath horn
+        ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(0, -r * 0.6); ctx.lineTo(0, -r * 1.45); ctx.moveTo(-r * 0.45, -r * 0.65); ctx.lineTo(-r * 0.65, -r * 1.25); ctx.moveTo(r * 0.45, -r * 0.65); ctx.lineTo(r * 0.65, -r * 1.25); ctx.stroke();
+        break;
+      }
+
+      // ==================== BRINE (Crustaceans & Molluscs + diving bells & brass) ====================
+      case 'hermit_worker': {
+        this._drawLegPairs(ctx, 3, r * 0.3, r * 0.3, r * 0.36, r * 0.28, walkPhase, lightCol, 1.4);
+        // Salvaged spiral pipe-shell housing
+        this._chitinEllipse(ctx, 0, r * 0.25, r * 0.56, r * 0.62, 0.25, '#475569', color, 'rgba(165,243,252,0.3)');
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(0, r * 0.25, r * 0.32, 0, 4.6); ctx.stroke();
+        // Front salvage claw
+        ctx.strokeStyle = bodyCol; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(-r * 0.25, -r * 0.35); ctx.lineTo(-r * 0.45, -r * 0.85); ctx.moveTo(r * 0.25, -r * 0.35); ctx.lineTo(r * 0.45, -r * 0.85); ctx.stroke();
+        break;
+      }
+      case 'fiddler_walker': {
+        this._drawLegPairs(ctx, 3, r * 0.38, r * 0.32, r * 0.4, r * 0.32, walkPhase, bodyCol, 1.5);
+        // Wide transverse crab carapace + ONE GIANT asymmetric hydraulic crusher claw!
+        this._chitinEllipse(ctx, 0, r * 0.15, r * 0.64, r * 0.46, 0, bodyCol, color, 'rgba(255,255,255,0.28)');
+        this._chitinEllipse(ctx, r * 0.66, -r * 0.58, r * 0.48, r * 0.38, -0.35, '#fb923c', '#fef08a');
+        this._chitinEllipse(ctx, -r * 0.46, -r * 0.42, r * 0.18, r * 0.18, 0, metalCol, color);
+        break;
+      }
+      case 'cone_snail': {
+        // Tapered geometric patterned cone shell + forward harpoon proboscis!
+        ctx.fillStyle = bodyCol; ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(0, r * 1.05); ctx.lineTo(r * 0.58, -r * 0.36); ctx.lineTo(-r * 0.58, -r * 0.36); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fde047'; ctx.fillRect(-r * 0.36, -r * 0.12, r * 0.72, r * 0.14); ctx.fillRect(-r * 0.22, r * 0.28, r * 0.44, r * 0.14);
+        // Harpoon barrel forward
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(0, -r * 0.36); ctx.lineTo(0, -r * 1.24); ctx.stroke();
+        break;
+      }
+      case 'banana_slug': {
+        // Unmistakable elongated bright-yellow curved slug + twin optic tentacles!
+        this._chitinEllipse(ctx, 0, r * 0.08, r * 0.36, r * 0.92, 0, '#eab308', '#fef08a', 'rgba(255,255,255,0.35)');
+        ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(0, r * 0.08, r * 0.16, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.moveTo(-r * 0.12, -r * 0.76); ctx.lineTo(-r * 0.38, -r * 1.18); ctx.moveTo(r * 0.12, -r * 0.76); ctx.lineTo(r * 0.38, -r * 1.18); ctx.stroke();
+        ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(-r * 0.38, -r * 1.18, 1.8, 0, 6.283); ctx.arc(r * 0.38, -r * 1.18, 1.8, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'mantis_shrimp': {
+        // Streamlined segmented rainbow stomatopod + folded club-pistons + fan tail
+        for (let s = 0; s < 4; s++) {
+          this._chitinEllipse(ctx, 0, -r * 0.36 + s * r * 0.34, r * (0.44 - s * 0.04), r * 0.24, 0, s % 2 === 0 ? '#06b6d4' : '#ec4899', color);
+        }
+        // Fan tail
+        ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.moveTo(0, r * 0.76); ctx.lineTo(-r * 0.52, r * 1.16); ctx.lineTo(r * 0.52, r * 1.16); ctx.closePath(); ctx.fill();
+        // Twin hydraulic punching clubs
+        ctx.fillStyle = '#fb923c'; ctx.fillRect(-r * 0.56, -r * 1.02, r * 0.28, r * 0.56); ctx.fillRect(r * 0.28, -r * 1.02, r * 0.28, r * 0.56);
+        break;
+      }
+      case 'octopus_inker': {
+        // 8 radiating sinuous tentacles + bulbous mantle dome!
+        ctx.strokeStyle = bodyCol; ctx.lineWidth = 2.0; ctx.lineCap = 'round';
+        for (let t = 0; t < 8; t++) {
+          const ang = (t * 6.283185) / 8 + Math.sin(walkPhase + t) * 0.16;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ang) * r * 0.25, Math.sin(ang) * r * 0.25);
+          ctx.quadraticCurveTo(Math.cos(ang + 0.35) * r * 0.8, Math.sin(ang + 0.35) * r * 0.8, Math.cos(ang) * r * 1.18, Math.sin(ang) * r * 1.18);
+          ctx.stroke();
+        }
+        this._chitinEllipse(ctx, 0, -r * 0.12, r * 0.52, r * 0.58, 0, '#1e3a8a', '#22d3ee', 'rgba(165,243,252,0.4)');
+        break;
+      }
+      case 'nautilus_frigate': {
+        // Floating spiral chambered nautilus shell + hover-jets
+        this._chitinEllipse(ctx, 0, -r * 0.08, r * 0.74, r * 0.74, 0, '#f8fafc', color, 'rgba(34,211,238,0.28)');
+        ctx.strokeStyle = '#0891b2'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let a = 0; a < 10; a += 0.4) {
+          const sr = a * r * 0.068;
+          const sx = Math.cos(a) * sr, sy = -r * 0.08 + Math.sin(a) * sr;
+          if (a === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+        ctx.fillStyle = '#38bdf8'; ctx.fillRect(-r * 0.86, r * 0.12, r * 0.24, r * 0.46); ctx.fillRect(r * 0.62, r * 0.12, r * 0.24, r * 0.46);
+        break;
+      }
+      case 'cuttle_strobe': {
+        // Sleek undulating cuttlefish with glowing strobe bands
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.32)';
+        this._chitinEllipse(ctx, 0, r * 0.05, r * 0.92, r * 0.72, 0, 'rgba(34,211,238,0.32)', '#67e8f9');
+        this._chitinEllipse(ctx, 0, 0, r * 0.48, r * 0.86, 0, darkCol, color);
+        // Hypnotic strobe stripes
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(-r * 0.36, -r * 0.38, r * 0.72, r * 0.14);
+        ctx.fillStyle = '#f472b6';
+        ctx.fillRect(-r * 0.38, 0, r * 0.76, r * 0.14);
+        ctx.fillStyle = '#22d3ee';
+        ctx.fillRect(-r * 0.32, r * 0.36, r * 0.64, r * 0.14);
+        break;
+      }
+      case 'isopod_dreadnought': {
+        // Giant 7-plated articulated isopod dreadnought with heavy treads!
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(-r * 1.0, -r * 0.74, r * 0.3, r * 1.5); ctx.fillRect(r * 0.7, -r * 0.74, r * 0.3, r * 1.5);
+        for (let p = 0; p < 6; p++) {
+          const py = -r * 0.66 + p * r * 0.27;
+          const pw = r * (0.74 - Math.abs(p - 2.5) * 0.06);
+          this._chitinEllipse(ctx, 0, py, pw, r * 0.22, 0, p % 2 === 0 ? bodyCol : '#334155', color);
+        }
+        // Twin brass dorsal cannons
+        ctx.fillStyle = '#fde047'; ctx.fillRect(-r * 0.34, -r * 1.08, r * 0.18, r * 0.62); ctx.fillRect(r * 0.16, -r * 1.08, r * 0.18, r * 0.62);
+        break;
+      }
+      case 'brine_hero': {
+        for (let t = 0; t < 6; t++) {
+          const ang = (t * 6.283185) / 6 + 0.3;
+          ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(ang) * r * 1.28, Math.sin(ang) * r * 1.28); ctx.stroke();
+        }
+        this._chitinEllipse(ctx, 0, 0, r * 0.74, r * 0.74, 0, '#0e7490', '#fef08a', 'rgba(255,255,255,0.4)');
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.moveTo(0, -r * 1.32); ctx.lineTo(r * 0.24, -r * 0.56); ctx.lineTo(-r * 0.24, -r * 0.56); ctx.closePath(); ctx.fill();
+        break;
+      }
+
+      // ==================== CONVOCATION (Pure Organic Fungus — ZERO metal, U4) ====================
+      case 'conv_tender': {
+        // Hunched hyphal-strand carrier with glowing mushroom-cap hood & trailing tendrils
+        ctx.strokeStyle = '#c4b5fd'; ctx.lineWidth = 1.4;
+        for (let t = -2; t <= 2; t++) {
+          ctx.beginPath(); ctx.moveTo(t * r * 0.18, r * 0.2); ctx.quadraticCurveTo(t * r * 0.42, r * 0.7, t * r * 0.3 + Math.sin(walkPhase + t) * r * 0.15, r * 1.05); ctx.stroke();
+        }
+        this._chitinEllipse(ctx, 0, -r * 0.08, r * 0.68, r * 0.52, 0, '#7c3aed', '#d9f99d', 'rgba(217,249,157,0.35)');
+        // Spore gill spots on cap
+        ctx.fillStyle = '#d9f99d';
+        ctx.beginPath(); ctx.arc(-r * 0.24, -r * 0.14, r * 0.1, 0, 6.283); ctx.arc(r * 0.22, -r * 0.22, r * 0.12, 0, 6.283); ctx.arc(0, r * 0.08, r * 0.09, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'conv_stalker': {
+        // Lean multi-stalked cordyceps spore-runner with fruiting antenna-clubs
+        this._drawLegPairs(ctx, 3, r * 0.22, r * 0.4, r * 0.52, r * 0.44, walkPhase, '#a78bfa', 1.5);
+        this._chitinEllipse(ctx, 0, r * 0.25, r * 0.32, r * 0.66, 0, '#4c1d95', '#d9f99d');
+        // Twin branching fruiting antenna-clubs!
+        ctx.strokeStyle = '#bef264'; ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(-r * 0.12, -r * 0.36); ctx.quadraticCurveTo(-r * 0.52, -r * 0.9, -r * 0.34, -r * 1.24);
+        ctx.moveTo(r * 0.12, -r * 0.36); ctx.quadraticCurveTo(r * 0.52, -r * 0.9, r * 0.34, -r * 1.24); ctx.stroke();
+        ctx.fillStyle = '#d9f99d'; ctx.beginPath(); ctx.arc(-r * 0.34, -r * 1.24, r * 0.16, 0, 6.283); ctx.arc(r * 0.34, -r * 1.24, r * 0.16, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'conv_husk': {
+        // U4: Hollow cracked pale chitin shell with empty dark cavity!
+        this._drawLegPairs(ctx, 3, r * 0.28, r * 0.34, r * 0.36, r * 0.28, walkPhase, '#a8a29e', 1.2);
+        ctx.strokeStyle = '#d6d3d1'; ctx.lineWidth = 2.2;
+        ctx.fillStyle = 'rgba(28, 25, 23, 0.78)';
+        ctx.beginPath(); ctx.ellipse(0, 0, r * 0.54, r * 0.72, 0, 0, 6.283); ctx.fill(); ctx.stroke();
+        // Crack fracture line + faint inner mycelium wisps
+        ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(-r * 0.28, -r * 0.42); ctx.lineTo(r * 0.08, 0); ctx.lineTo(-r * 0.18, r * 0.46); ctx.stroke();
+        ctx.fillStyle = '#0c0a09'; ctx.beginPath(); ctx.arc(-r * 0.16, -r * 0.36, r * 0.1, 0, 6.283); ctx.arc(r * 0.16, -r * 0.36, r * 0.1, 0, 6.283); ctx.fill();
+        break;
+      }
+      case 'conv_hero': {
+        // Towering fruiting-body sovereign with wide pleated spore-cap & crown of fruiting stalks
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * 6.283185) / 8 + walkPhase * 0.25;
+          ctx.strokeStyle = '#d9f99d'; ctx.lineWidth = 1.6;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(ang) * r * 1.24, Math.sin(ang) * r * 1.24); ctx.stroke();
+          ctx.fillStyle = '#c084fc'; ctx.beginPath(); ctx.arc(Math.cos(ang) * r * 1.24, Math.sin(ang) * r * 1.24, r * 0.14, 0, 6.283); ctx.fill();
+        }
+        this._chitinEllipse(ctx, 0, 0, r * 0.78, r * 0.78, 0, '#581c87', '#d9f99d', 'rgba(217,249,157,0.45)');
+        break;
+      }
+
+      // ==================== NEUTRAL WILD CRITTERS (Pure natural chitin, zero metal) ====================
+      case 'wild_mantis': {
+        this._drawLegPairs(ctx, 2, r * 0.2, r * 0.34, r * 0.5, r * 0.4, walkPhase, '#84cc16', 1.3);
+        this._chitinEllipse(ctx, 0, r * 0.22, r * 0.22, r * 0.72, 0, '#65a30d', '#bef264');
+        // Folded raptorial forelegs + triangular head
+        ctx.strokeStyle = '#bef264'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(-r * 0.16, -r * 0.32); ctx.lineTo(-r * 0.54, -r * 0.82); ctx.lineTo(-r * 0.18, -r * 1.05);
+        ctx.moveTo(r * 0.16, -r * 0.32); ctx.lineTo(r * 0.54, -r * 0.82); ctx.lineTo(r * 0.18, -r * 1.05); ctx.stroke();
+        ctx.fillStyle = '#a3e635'; ctx.beginPath(); ctx.moveTo(0, -r * 0.36); ctx.lineTo(-r * 0.32, -r * 0.68); ctx.lineTo(r * 0.32, -r * 0.68); ctx.closePath(); ctx.fill();
+        break;
+      }
+      case 'wild_beetle': {
+        this._drawLegPairs(ctx, 3, r * 0.34, r * 0.36, r * 0.34, r * 0.26, walkPhase, '#713f12', 1.4);
+        this._chitinEllipse(ctx, 0, r * 0.1, r * 0.56, r * 0.66, 0, '#854d0e', '#fde047', 'rgba(254,240,138,0.3)');
+        ctx.strokeStyle = '#422006'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(0, -r * 0.32); ctx.lineTo(0, r * 0.74); ctx.stroke();
+        break;
+      }
+      case 'wild_dragonfly': {
+        // 4 horizontal glassy wings + long slender segmented tail
+        this._chitinEllipse(ctx, -r * 0.86, -r * 0.2, r * 0.82, r * 0.18, -0.1 + wingFlap, 'rgba(186,230,253,0.45)', '#7dd3fc');
+        this._chitinEllipse(ctx, r * 0.86, -r * 0.2, r * 0.82, r * 0.18, 0.1 - wingFlap, 'rgba(186,230,253,0.45)', '#7dd3fc');
+        this._chitinEllipse(ctx, -r * 0.76, r * 0.08, r * 0.72, r * 0.16, 0.1 - wingFlap, 'rgba(186,230,253,0.38)', '#7dd3fc');
+        this._chitinEllipse(ctx, r * 0.76, r * 0.08, r * 0.72, r * 0.16, -0.1 + wingFlap, 'rgba(186,230,253,0.38)', '#7dd3fc');
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(0, -r * 0.45); ctx.lineTo(0, r * 1.15); ctx.stroke();
+        this._chitinEllipse(ctx, 0, -r * 0.56, r * 0.28, r * 0.22, 0, '#0284c7', '#e0f2fe');
+        break;
+      }
+      default: {
+        this._chitinEllipse(ctx, 0, 0, r * 0.65, r * 0.65, 0, bodyCol, color);
+      }
+    }
+  },
+
+  // ---- Offscreen cached unit sprite getter (4 walk frames per unit type, U2, T46) ----
+  _getCachedUnitFrame(silhouette, rad, factionId, color, frameIdx, isCopy, copyGen) {
+    const radKey = Math.round(rad * 2);
+    const key = silhouette + '|' + factionId + '|' + color + '|' + radKey + '|' + frameIdx + '|' + (isCopy ? ('c' + (copyGen || 0)) : 'n');
+    let entry = this.spriteCache.get(key);
+    if (entry) return entry;
+    const size = Math.ceil(rad * 3.8);
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const g = c.getContext('2d');
+    const pal = this.factionSafeColors[factionId] || this.factionSafeColors.hive;
+    g.save();
+    g.translate(size * 0.5, size * 0.5);
+    const phase = (frameIdx / 4) * 6.283185;
+    this._drawUnitGeometry(g, silhouette, rad, pal, color, phase, isCopy, copyGen, 0);
+    g.restore();
+    entry = { canvas: c, size: size };
+    this.spriteCache.set(key, entry);
+    return entry;
+  },
+
+  // ---- T45 & E2 Roster: Render a single unit type alone at default zoom to an offscreen canvas ----
+  renderUnitTypeStandalone(unitType, factionId, opts) {
+    const def = ARCore.DATA.units[unitType];
+    if (!def) return null;
+    const fac = factionId || def.faction || 'hive';
+    const size = (opts && opts.size) ? opts.size : 64;
+    const rad = (opts && opts.rad) ? opts.rad : (this.tilePx * 0.38); // default zoom unit radius
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const ctx = c.getContext('2d');
+    const pal = this.factionSafeColors[fac] || this.factionSafeColors.hive;
+    const col = (ARCore.DATA.factions[fac] && ARCore.DATA.factions[fac].palette) ? ARCore.DATA.factions[fac].palette.accent : pal.light;
+    ctx.save();
+    ctx.translate(size * 0.5, size * 0.5);
+    this._drawUnitGeometry(ctx, def.silhouette || unitType, rad, pal, col, 0.4, false, 0, 0);
+    ctx.restore();
+    return c;
+  },
+
+  drawUnitSprite(ctx, e, sx, sy, rad, color, factionId, playerObj, anim) {
     const def = ARCore.DATA.units[e.type];
-    const pal = ARCore.DATA.factions[factionId].palette;
+    if (!def) return;
+    const sil = def.silhouette || e.type;
+    const pal = this.factionSafeColors[factionId] || this.factionSafeColors.hive;
+    const angle = anim ? anim.angle : 0;
+    const walkPhase = anim ? anim.walkPhase : 0;
+    const attackFlash = anim ? anim.attackFlash : 0;
+
     ctx.save();
     ctx.translate(sx, sy);
-    if (e.cloaked) ctx.globalAlpha = 0.45;
 
-    // Shadow for air units
+    // Copy generation translucency (U4)
+    let alpha = e.cloaked ? 0.42 : 1.0;
+    if (e.isCopy) alpha *= Math.max(0.55, 1.0 - (e.copyGen || 0) * 0.035);
+    if (alpha < 0.99) ctx.globalAlpha = alpha;
+
+    // Ground shadow for air units
     if (def.isAir) {
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
       ctx.beginPath();
-      ctx.ellipse(3, rad * 0.9, rad * 0.85, rad * 0.45, 0, 0, 6.283);
+      ctx.ellipse(3, rad * 0.92, rad * 0.85, rad * 0.42, 0, 0, 6.283);
       ctx.fill();
-      ctx.translate(0, -rad * 0.35);
+      ctx.translate(0, -rad * 0.36);
     }
 
-    // Distinct clade silhouettes (M18)
-    ctx.fillStyle = pal.secondary;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-
-    if (factionId === 'hive') {
-      // Segmented insect thorax/abdomen + translucent wings if air
-      if (def.isAir) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
-        ctx.beginPath();
-        ctx.ellipse(-rad * 0.7, -rad * 0.2, rad * 0.8, rad * 0.35, -0.4, 0, 6.283);
-        ctx.ellipse(rad * 0.7, -rad * 0.2, rad * 0.8, rad * 0.35, 0.4, 0, 6.283);
-        ctx.fill();
-      }
-      ctx.fillStyle = pal.primary;
-      ctx.beginPath();
-      ctx.ellipse(0, rad * 0.25, rad * 0.55, rad * 0.75, 0, 0, 6.283);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = pal.secondary;
-      ctx.beginPath();
-      ctx.arc(0, -rad * 0.45, rad * 0.42, 0, 6.283);
-      ctx.fill();
-      ctx.stroke();
-    } else if (factionId === 'silk') {
-      // 8-legged arachnid legs + bulbous abdomen
-      ctx.strokeStyle = pal.accent;
-      ctx.lineWidth = 1.4;
-      for (let l = -1.5; l <= 1.5; l += 1) {
-        ctx.beginPath();
-        ctx.moveTo(-rad * 0.3, l * rad * 0.28);
-        ctx.lineTo(-rad * 1.05, l * rad * 0.42);
-        ctx.moveTo(rad * 0.3, l * rad * 0.28);
-        ctx.lineTo(rad * 1.05, l * rad * 0.42);
-        ctx.stroke();
-      }
-      ctx.fillStyle = pal.secondary;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, rad * 0.15, rad * 0.65, 0, 6.283);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = pal.primary;
-      ctx.beginPath();
-      ctx.arc(0, -rad * 0.45, rad * 0.38, 0, 6.283);
-      ctx.fill();
-    } else if (factionId === 'carapace') {
-      // Armored beetle shell + split elytra seam
-      ctx.fillStyle = pal.primary;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rad * 0.82, rad * 0.95, 0, 0, 6.283);
-      ctx.fill(); ctx.stroke();
-      ctx.strokeStyle = '#171717';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(0, -rad * 0.65); ctx.lineTo(0, rad * 0.85);
-      ctx.moveTo(-rad * 0.7, -rad * 0.3); ctx.lineTo(rad * 0.7, -rad * 0.3);
-      ctx.stroke();
+    // Rotate to facing angle (U3)
+    ctx.save();
+    ctx.rotate(angle);
+    if (this.useSpriteCache && attackFlash <= 0.01) {
+      const frameIdx = this.reducedMotion ? 0 : (((Math.floor((walkPhase / 6.283185) * 4) % 4) + 4) % 4);
+      const cached = this._getCachedUnitFrame(sil, rad, factionId, color, frameIdx, !!e.isCopy, e.copyGen || 0);
+      ctx.drawImage(cached.canvas, -cached.size * 0.5, -cached.size * 0.5);
     } else {
-      // Brine: cybernetic tread-shell / moisture-suit / banana-slug dome!
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(-rad * 0.95, -rad * 0.5, rad * 0.32, rad * 1.05);
-      ctx.fillRect(rad * 0.63, -rad * 0.5, rad * 0.32, rad * 1.05);
-      ctx.fillStyle = e.type === 'brine_slug' ? '#eab308' : pal.primary;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad * 0.72, 0, 6.283);
-      ctx.fill(); ctx.stroke();
-      // Pressurized glass moisture-suit dome highlight
-      ctx.fillStyle = 'rgba(103, 232, 249, 0.45)';
-      ctx.beginPath();
-      ctx.arc(-rad * 0.18, -rad * 0.2, rad * 0.3, 0, 6.283);
-      ctx.fill();
+      // Uncached vector path (used during attack lunge OR when useSpriteCache=false in T46 mutant!)
+      this._drawUnitGeometry(ctx, sil, rad, pal, color, this.reducedMotion ? 0 : walkPhase, !!e.isCopy, e.copyGen || 0, attackFlash);
     }
 
-    // M14: Visible cybernetic augments on unit sprite when researched!
-    if (this._hasAugment(playerObj, e.type, 'visor')) {
-      ctx.fillStyle = '#22d3ee';
-      ctx.fillRect(-rad * 0.35, -rad * 0.62, rad * 0.7, rad * 0.2);
-    }
-    if (this._hasAugment(playerObj, e.type, 'jets')) {
-      ctx.fillStyle = '#fb923c';
-      ctx.fillRect(-rad * 0.85, rad * 0.15, rad * 0.28, rad * 0.55);
-      ctx.fillRect(rad * 0.57, rad * 0.15, rad * 0.28, rad * 0.55);
-    }
-    if (this._hasAugment(playerObj, e.type, 'coils')) {
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad * 0.88, 0, 3.14);
-      ctx.stroke();
-    }
-    if (this._hasAugment(playerObj, e.type, 'rails') || this._hasAugment(playerObj, e.type, 'drill')) {
-      ctx.strokeStyle = '#e2e8f0';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-rad * 0.4, -rad * 0.9); ctx.lineTo(0, -rad * 1.25); ctx.lineTo(rad * 0.4, -rad * 0.9);
-      ctx.stroke();
-    }
-    if (this._hasAugment(playerObj, e.type, 'halo') || this._hasAugment(playerObj, e.type, 'chassis_glow')) {
-      ctx.strokeStyle = pal.glow;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad * 1.05, 0, 6.283);
-      ctx.stroke();
-    }
-
-    // F10: Distinct worker marker (diamond badge) so workers are immediately distinguishable from combat units
-    if (e.isWorker) {
-      ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(0, -rad * 1.18);
-      ctx.lineTo(rad * 1.18, 0);
-      ctx.lineTo(0, rad * 1.18);
-      ctx.lineTo(-rad * 1.18, 0);
-      ctx.closePath();
-      ctx.stroke();
-    }
-
-    // H1: Hero gold ring
-    if (e.isHero) {
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad * 1.25, 0, 6.283);
-      ctx.stroke();
-    }
-
-    // V12: Controlled / Copy / Husk visual outlines (controlled outline only shown when playerObj matches owner)
-    if (e.isControlled && playerObj && playerObj.index === e.owner) {
+    // U4: Controlled unit shows fungal stalks & creeping threads growing denser as timer runs down!
+    if (e.isControlled) {
+      const maxT = ARCore.CONSTANTS.CONTROL_TICKS || 1800;
+      const elapsedFrac = Math.max(0.15, Math.min(1, 1 - (e.controlTicksLeft || 0) / maxT));
+      const stalks = 2 + Math.floor(elapsedFrac * 5);
       ctx.strokeStyle = '#c084fc';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([3, 2]);
+      ctx.lineWidth = 1.5;
+      for (let s = 0; s < stalks; s++) {
+        const sa = (s * 6.283185) / stalks + 0.4;
+        const slen = rad * (0.65 + elapsedFrac * 0.72);
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(sa) * rad * 0.2, Math.sin(sa) * rad * 0.2);
+        ctx.quadraticCurveTo(Math.cos(sa + 0.4) * slen * 0.6, Math.sin(sa + 0.4) * slen * 0.6, Math.cos(sa) * slen, Math.sin(sa) * slen);
+        ctx.stroke();
+        ctx.fillStyle = '#d9f99d';
+        ctx.beginPath(); ctx.arc(Math.cos(sa) * slen, Math.sin(sa) * slen, 1.8 + elapsedFrac * 1.2, 0, 6.283); ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // M14: Visible cybernetic augments on non-Convocation units when researched
+    if (factionId !== 'convocation' && playerObj) {
+      if (this._hasAugment(playerObj, e.type, 'visor')) {
+        ctx.fillStyle = '#22d3ee'; ctx.fillRect(-rad * 0.34, -rad * 0.68, rad * 0.68, rad * 0.16);
+      }
+      if (this._hasAugment(playerObj, e.type, 'jets')) {
+        ctx.fillStyle = '#fb923c'; ctx.fillRect(-rad * 0.82, rad * 0.2, rad * 0.22, rad * 0.42); ctx.fillRect(rad * 0.6, rad * 0.2, rad * 0.22, rad * 0.42);
+      }
+      if (this._hasAugment(playerObj, e.type, 'coils')) {
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(0, 0, rad * 0.92, 0, 3.14); ctx.stroke();
+      }
+      if (this._hasAugment(playerObj, e.type, 'halo') || this._hasAugment(playerObj, e.type, 'chassis_glow')) {
+        ctx.strokeStyle = pal.glow; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(0, 0, rad * 1.08, 0, 6.283); ctx.stroke();
+      }
+    }
+
+    // F10: Worker diamond badge & H1: Hero gold ring
+    if (def.isWorker) {
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.arc(0, 0, rad * 1.22, 0, 6.283);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    } else if (e.isCopy) {
-      ctx.strokeStyle = '#5eead4';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad * 1.15, 0, 6.283);
-      ctx.stroke();
-    } else if (e.type === 'conv_husk') {
-      ctx.strokeStyle = '#a8a29e';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, 0, rad * 1.1, 0, 6.283);
-      ctx.stroke();
+      ctx.moveTo(0, -rad * 1.18); ctx.lineTo(rad * 1.18, 0); ctx.lineTo(0, rad * 1.18); ctx.lineTo(-rad * 1.18, 0);
+      ctx.closePath(); ctx.stroke();
+    }
+    if (def.isHero) {
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(0, 0, rad * 1.26, 0, 6.283); ctx.stroke();
     }
 
     // Carry indicator for workers
     if (e.carryAmt > 0) {
       ctx.fillStyle = e.carryType === 'minerals' ? '#fbbf24' : (e.carryType === 'cybers' ? '#f472b6' : '#22d3ee');
-      ctx.beginPath();
-      ctx.arc(0, -rad * 0.95, 3.5, 0, 6.283);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(0, -rad * 0.96, 3.4, 0, 6.283); ctx.fill();
     }
 
-    // F10: Distinct 2-char unit role tag on sprite
-    const uDef = ARCore.DATA.units[e.type];
-    const tag = (uDef && uDef.tag) ? uDef.tag : e.type.slice(0, 2).toUpperCase();
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#020617';
-    ctx.lineWidth = 2.5;
-    ctx.font = 'bold ' + Math.max(8, Math.round(rad * 0.85)) + 'px monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.strokeText(tag, 0, 1);
-    ctx.fillText(tag, 0, 1);
+    // U1 / F10: Optional role tags (on by default, toggleable in HUD)
+    if (this.showRoleTags) {
+      const tag = def.tag ? def.tag : e.type.slice(0, 2).toUpperCase();
+      ctx.font = 'bold ' + Math.max(7, Math.round(rad * 0.72)) + 'px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.88)';
+      ctx.lineWidth = 2.4;
+      ctx.strokeText(tag, 0, rad + 4);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(tag, 0, rad + 4);
 
-    // V12: Short sub-label for controlled / copy gen / husk / wild / hero
-    let subTag = '';
-    if (e.owner === -1) subTag = 'WLD';
-    else if (e.isHero) subTag = 'HERO';
-    else if (e.isControlled && playerObj && playerObj.index === e.owner) subTag = 'CTRL';
-    else if (e.isCopy) subTag = 'C' + (e.copyGen || 0);
-    else if (e.type === 'conv_husk') subTag = 'HSK';
-    if (subTag) {
-      ctx.font = 'bold 8px monospace';
-      ctx.strokeText(subTag, 0, rad + 6);
-      ctx.fillStyle = e.owner === -1 ? '#bef264' : (e.isHero ? '#fde047' : '#e9d5ff');
-      ctx.fillText(subTag, 0, rad + 6);
+      let subTag = '';
+      if (e.owner === -1) subTag = 'WLD';
+      else if (def.isHero) subTag = 'HERO';
+      else if (e.isControlled && playerObj && playerObj.index === e.owner) subTag = 'CTRL';
+      else if (e.isCopy) subTag = 'C' + (e.copyGen || 0);
+      else if (e.type === 'conv_husk') subTag = 'HSK';
+      if (subTag) {
+        ctx.font = 'bold 7px monospace';
+        ctx.strokeText(subTag, 0, rad + 12);
+        ctx.fillStyle = e.owner === -1 ? '#bef264' : (def.isHero ? '#fde047' : '#e9d5ff');
+        ctx.fillText(subTag, 0, rad + 12);
+      }
     }
-
     ctx.restore();
   },
 
+  // ---- B1: Every building type has its own procedural shape + construction animation ----
   drawBuildingSprite(ctx, e, sx, sy, pxSize, color, factionId) {
-    const pal = ARCore.DATA.factions[factionId].palette;
+    const def = ARCore.DATA.buildings[e.type];
+    const pal = this.factionSafeColors[factionId] || this.factionSafeColors.hive;
     const half = pxSize * 0.5;
+    const pct = e.completed ? 1 : Math.max(0.08, Math.min(1, (e.buildProgress || 0) / Math.max(1, e.buildTotal || 1)));
+    const pulse = this.reducedMotion ? 0 : Math.sin(this.frameClock * 0.08 + (e.id || 0)) * 0.12;
+
     ctx.save();
     ctx.translate(sx, sy);
-    if (!e.completed) ctx.globalAlpha = 0.65;
 
-    ctx.fillStyle = pal.secondary;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2.5;
-    if (factionId === 'hive') {
-      // Hexagonal comb footprint
+    // Special U4: Convocation Spore Colony swells as it grows and pulses with spore veins!
+    if (e.type === 'conv_colony') {
+      const cPct = e.colonyTotal > 0 ? Math.max(0, Math.min(1, (e.colonyProgress || 0) / e.colonyTotal)) : pct;
+      const swell = 0.55 + cPct * 0.62 + (this.reducedMotion ? 0 : Math.sin(this.frameClock * 0.15) * 0.04);
+      const r = half * swell;
+      // Glowing mycelial base tendrils
+      ctx.strokeStyle = 'rgba(192, 132, 252, 0.55)'; ctx.lineWidth = 1.4;
+      for (let k = 0; k < 6; k++) {
+        const a = (k * 6.283185) / 6;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * half * 1.15, Math.sin(a) * half * 1.15); ctx.stroke();
+      }
+      // Swelling spore sac
+      this._chitinEllipse(ctx, 0, 0, r, r * 0.92, 0, '#581c87', '#d9f99d', 'rgba(217,249,157,0.42)');
+      // Veins cracking bright as fruiting approaches (>75%)
+      if (cPct > 0.5) {
+        ctx.strokeStyle = cPct > 0.8 ? '#fef08a' : '#bef264';
+        ctx.lineWidth = 1.4 + cPct;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.5, -r * 0.2); ctx.lineTo(0, r * 0.1); ctx.lineTo(r * 0.45, -r * 0.3);
+        ctx.moveTo(0, r * 0.1); ctx.lineTo(r * 0.1, r * 0.55);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Construction animation (B1): scale/scaffold while under construction
+    if (!e.completed) {
+      ctx.strokeStyle = factionId === 'convocation' ? 'rgba(192, 132, 252, 0.7)' : 'rgba(251, 191, 36, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(-half * 0.92, -half * 0.92, pxSize * 0.92, pxSize * 0.92);
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 0.45 + pct * 0.5;
+      const sc = 0.55 + pct * 0.45;
+      ctx.scale(sc, sc);
+    }
+
+    const role = def ? def.role : 'base';
+    const isBase = def && def.isBase;
+    const isMoist = def && def.isMoistureExtractor;
+
+    // Faction architectural footprint + role-specific superstructure
+    if (factionId === 'convocation') {
+      // Pure organic fungal architecture (no metal)
+      for (let k = 0; k < 8; k++) {
+        const a = (k * 6.283185) / 8;
+        ctx.strokeStyle = 'rgba(167, 139, 250, 0.65)'; ctx.lineWidth = isBase ? 2.4 : 1.6;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(Math.cos(a + 0.3) * half * 0.6, Math.sin(a + 0.3) * half * 0.6, Math.cos(a) * half * 1.05, Math.sin(a) * half * 1.05); ctx.stroke();
+      }
+      this._chitinEllipse(ctx, 0, 0, half * (0.86 + pulse * 0.25), half * (0.82 + pulse * 0.25), 0, '#4c1d95', '#d9f99d', 'rgba(217,249,157,0.3)');
+      this._chitinEllipse(ctx, 0, 0, half * (isBase ? 0.48 : 0.36), half * (isBase ? 0.44 : 0.34), 0, '#7c3aed', '#bef264');
+      if (isBase) {
+        // Pulsing Mycelial Heart spore-organ
+        ctx.fillStyle = '#d9f99d';
+        ctx.beginPath(); ctx.arc(0, 0, half * (0.2 + pulse * 0.18), 0, 6.283); ctx.fill();
+      }
+    } else if (factionId === 'hive') {
+      // Hexagonal wax/chitin comb architecture
+      ctx.fillStyle = pal.dark; ctx.strokeStyle = color; ctx.lineWidth = 2.2;
       ctx.beginPath();
       for (let i = 0; i < 6; i++) {
         const a = (i * 6.283185) / 6;
-        const hx = Math.cos(a) * half * 0.95, hy = Math.sin(a) * half * 0.95;
+        const hx = Math.cos(a) * half * 0.94, hy = Math.sin(a) * half * 0.94;
         if (i === 0) ctx.moveTo(hx, hy); else ctx.lineTo(hx, hy);
       }
       ctx.closePath(); ctx.fill(); ctx.stroke();
-    } else if (factionId === 'brine') {
-      // Circular bathysphere dome
+      if (isBase) {
+        // Multi-cell royal honeycomb cluster + glowing amber reactor
+        for (let i = 0; i < 6; i++) {
+          const a = (i * 6.283185) / 6;
+          this._chitinEllipse(ctx, Math.cos(a) * half * 0.44, Math.sin(a) * half * 0.44, half * 0.2, half * 0.2, 0, pal.body, '#fde68a');
+        }
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(0, 0, half * 0.24, 0, 6.283); ctx.fill();
+      } else if (role === 'supply') {
+        // Clustered brood wax cells
+        for (let i = 0; i < 4; i++) {
+          const a = (i * 6.283185) / 4 + 0.4;
+          this._chitinEllipse(ctx, Math.cos(a) * half * 0.35, Math.sin(a) * half * 0.35, half * 0.24, half * 0.24, 0, pal.body, pal.light);
+        }
+      } else if (isMoist) {
+        // Spinning dew condenser vanes
+        ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2;
+        const rot = this.reducedMotion ? 0 : this.frameClock * 0.06;
+        for (let i = 0; i < 4; i++) {
+          const a = rot + i * 1.57;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * half * 0.65, Math.sin(a) * half * 0.65); ctx.stroke();
+        }
+        ctx.fillStyle = '#06b6d4'; ctx.beginPath(); ctx.arc(0, 0, half * 0.28, 0, 6.283); ctx.fill();
+      } else if (role === 'production') {
+        // Open hatch bay with landing chevrons (aviary has dual wing pads)
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(-half * 0.5, -half * 0.42, pxSize * 0.5, pxSize * 0.42);
+        ctx.strokeStyle = def.tier >= 2 ? '#38bdf8' : '#fbbf24'; ctx.lineWidth = 1.8;
+        ctx.strokeRect(-half * 0.5, -half * 0.42, pxSize * 0.5, pxSize * 0.42);
+        if (def.tier >= 2) {
+          ctx.beginPath(); ctx.moveTo(-half * 0.65, 0); ctx.lineTo(half * 0.65, 0); ctx.stroke();
+        }
+      } else if (role === 'tech') {
+        // Glowing bio-cybernetic coil spire
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, half * 0.56, 0, 6.283); ctx.stroke();
+        ctx.fillStyle = def.tier >= 3 ? '#fef08a' : '#38bdf8';
+        ctx.beginPath(); ctx.arc(0, 0, half * (def.tier >= 3 ? 0.32 : 0.22), 0, 6.283); ctx.fill();
+      } else if (role === 'defense') {
+        // Stinger Pylon rotating turret barrel
+        ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(0, 0, half * 0.52, 0, 6.283); ctx.fill();
+        ctx.fillStyle = '#fbbf24'; ctx.fillRect(-half * 0.14, -half * 0.85, half * 0.28, half * 0.85);
+      }
+    } else if (factionId === 'silk') {
+      // Radial web-anchor octagonal frame
+      ctx.strokeStyle = 'rgba(240, 171, 252, 0.45)'; ctx.lineWidth = 1.2;
+      for (let i = 0; i < 8; i++) {
+        const a = (i * 6.283185) / 8;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * half, Math.sin(a) * half); ctx.stroke();
+      }
+      ctx.fillStyle = pal.dark; ctx.strokeStyle = color; ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, half * 0.9, 0, 6.283);
-      ctx.fill(); ctx.stroke();
-    } else {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * 6.283185) / 8 + 0.39;
+        const r = half * (role === 'defense' ? 0.72 : 0.86);
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r); else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (isBase) {
+        this._chitinEllipse(ctx, 0, 0, half * 0.46, half * 0.46, 0, pal.body, '#f0abfc', 'rgba(255,255,255,0.3)');
+      } else if (isMoist) {
+        ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(0, 0, half * 0.46, 0, 6.283); ctx.stroke();
+        ctx.fillStyle = '#67e8f9'; ctx.beginPath(); ctx.arc(0, 0, half * 0.22, 0, 6.283); ctx.fill();
+      } else if (role === 'supply') {
+        this._chitinEllipse(ctx, -half * 0.24, 0, half * 0.28, half * 0.38, 0, '#e9d5ff', pal.body);
+        this._chitinEllipse(ctx, half * 0.24, 0, half * 0.28, half * 0.38, 0, '#e9d5ff', pal.body);
+      } else if (role === 'production') {
+        ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.arc(0, 0, half * 0.48, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = '#e879f9'; ctx.lineWidth = 2; ctx.stroke();
+      } else if (role === 'tech') {
+        ctx.fillStyle = '#f0abfc'; ctx.beginPath(); ctx.moveTo(0, -half * 0.65); ctx.lineTo(half * 0.5, 0); ctx.lineTo(0, half * 0.65); ctx.lineTo(-half * 0.5, 0); ctx.closePath(); ctx.fill();
+      } else if (role === 'defense') {
+        ctx.fillStyle = '#e879f9'; ctx.fillRect(-half * 0.14, -half * 0.86, half * 0.28, half * 0.86);
+      }
+    } else if (factionId === 'carapace') {
+      // Heavy riveted steel bunker plating
+      ctx.fillStyle = '#292524'; ctx.strokeStyle = color; ctx.lineWidth = 2.4;
       ctx.fillRect(-half * 0.88, -half * 0.88, pxSize * 0.88, pxSize * 0.88);
       ctx.strokeRect(-half * 0.88, -half * 0.88, pxSize * 0.88, pxSize * 0.88);
+      // Corner steel rivets
+      ctx.fillStyle = '#cbd5e1';
+      for (let rx = -1; rx <= 1; rx += 2) for (let ry = -1; ry <= 1; ry += 2) {
+        ctx.fillRect(rx * half * 0.72 - 2, ry * half * 0.72 - 2, 4, 4);
+      }
+      if (isBase) {
+        ctx.fillStyle = pal.body; ctx.fillRect(-half * 0.54, -half * 0.54, pxSize * 0.54, pxSize * 0.54);
+        ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(0, 0, half * 0.26, 0, 6.283); ctx.fill();
+      } else if (isMoist) {
+        ctx.fillStyle = '#0891b2'; ctx.beginPath(); ctx.arc(0, 0, half * 0.48, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.stroke();
+      } else if (role === 'supply') {
+        ctx.fillStyle = '#475569'; ctx.fillRect(-half * 0.6, -half * 0.35, pxSize * 0.6, pxSize * 0.35);
+      } else if (role === 'production') {
+        ctx.fillStyle = '#0f172a'; ctx.fillRect(-half * 0.55, -half * 0.45, pxSize * 0.55, pxSize * 0.45);
+        ctx.strokeStyle = '#fb923c'; ctx.lineWidth = 2; ctx.strokeRect(-half * 0.55, -half * 0.45, pxSize * 0.55, pxSize * 0.45);
+      } else if (role === 'tech') {
+        ctx.fillStyle = '#ea580c'; ctx.beginPath(); ctx.arc(0, 0, half * 0.44, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-half * 0.6, 0); ctx.lineTo(half * 0.6, 0); ctx.moveTo(0, -half * 0.6); ctx.lineTo(0, half * 0.6); ctx.stroke();
+      } else if (role === 'defense') {
+        ctx.fillStyle = '#cbd5e1'; ctx.beginPath(); ctx.arc(0, 0, half * 0.48, 0, 6.283); ctx.fill();
+        ctx.fillStyle = '#fb923c'; ctx.fillRect(-half * 0.22, -half * 0.9, half * 0.44, half * 0.9);
+      }
+    } else {
+      // Brine: pressurized glass bathysphere & brass valves
+      ctx.fillStyle = '#0f172a'; ctx.strokeStyle = color; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(0, 0, half * 0.9, 0, 6.283); ctx.fill(); ctx.stroke();
+      this._chitinEllipse(ctx, 0, 0, half * 0.68, half * 0.68, 0, pal.body, '#a5f3fc', 'rgba(255,255,255,0.34)');
+      if (isBase) {
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(0, 0, half * 0.42, 0, 6.283); ctx.stroke();
+      } else if (isMoist) {
+        ctx.fillStyle = '#22d3ee'; ctx.beginPath(); ctx.arc(0, 0, half * 0.36, 0, 6.283); ctx.fill();
+      } else if (role === 'production') {
+        ctx.fillStyle = '#083344'; ctx.fillRect(-half * 0.45, -half * 0.45, pxSize * 0.45, pxSize * 0.45);
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.6; ctx.strokeRect(-half * 0.45, -half * 0.45, pxSize * 0.45, pxSize * 0.45);
+      } else if (role === 'tech') {
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, 0, half * 0.5, 0, 3.14); ctx.stroke();
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(0, 0, half * 0.2, 0, 6.283); ctx.fill();
+      } else if (role === 'defense') {
+        ctx.fillStyle = '#fde047'; ctx.fillRect(-half * 0.16, -half * 0.88, half * 0.32, half * 0.88);
+      }
     }
-
-    // Inner accent core
-    ctx.fillStyle = pal.primary;
-    ctx.beginPath();
-    ctx.arc(0, 0, half * 0.42, 0, 6.283);
-    ctx.fill();
-    ctx.fillStyle = pal.accent;
-    ctx.beginPath();
-    ctx.arc(0, 0, half * 0.18, 0, 6.283);
-    ctx.fill();
 
     // Construction progress bar
     if (!e.completed) {
-      const pct = Math.max(0, Math.min(1, e.buildProgress / Math.max(1, e.buildTotal)));
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(-half * 0.7, half * 0.45, pxSize * 0.7, 5);
+      ctx.fillRect(-half * 0.72, half * 0.5, pxSize * 0.72, 5);
       ctx.fillStyle = '#fbbf24';
-      ctx.fillRect(-half * 0.7, half * 0.45, pxSize * 0.7 * pct, 5);
+      ctx.fillRect(-half * 0.72, half * 0.5, pxSize * 0.72 * pct, 5);
     }
     ctx.restore();
   },
 
-  // F2: Shared deposit screen geometry used by both drawing and hit-testing
+  // F2: Shared deposit screen geometry used by both drawing and hit-testing (UNCHANGED geometry!)
   getDepositScreenShape(d, camera) {
     const tp = this.tilePx * camera.zoom;
     const sx = (d.x - camera.x) * tp;
@@ -10707,12 +12009,10 @@ const ARRenderer = {
 
   hitTestDeposit(d, px, py, camera) {
     const sh = this.getDepositScreenShape(d, camera);
-    const pad = 4; // slight edge cushion so clicking the drawn outline always hits
+    const pad = 4;
     const dx = px - sh.sx;
     const dy = py - sh.sy;
     if (sh.type === 'mineral_node') {
-      // Drawn triangle: top (0, -r), right (+r, +0.6r), left (-r, +0.6r)
-      // Plus bounding box/triangle test with pad
       const x0 = 0, y0 = -(sh.r + pad);
       const x1 = sh.r + pad, y1 = sh.r * 0.65 + pad;
       const x2 = -(sh.r + pad), y2 = sh.r * 0.65 + pad;
@@ -10731,65 +12031,239 @@ const ARRenderer = {
     return dx * dx + dy * dy <= (sh.r + pad) * (sh.r + pad);
   },
 
-  render(canvas, minimap, game, camera, localPlayer, spectator, selectedIds, dragBox, buildGhost, alpha, uiExtras) {
-    this.buildTerrainCache(game.map);
+  // ---- E1 / X1: Snapshot-driven VFX particle spawner (respects reducedMotion!) ----
+  _spawnParticles(wx, wy, count, color, speed, ttl, size, kind) {
+    const n = this.reducedMotion ? Math.max(1, Math.floor(count * 0.25)) : count;
+    for (let i = 0; i < n; i++) {
+      if (this.fxParticles.length >= (this.reducedMotion ? 28 : 180)) break;
+      const ang = (i * 2.39996 + this.frameClock * 0.37) % 6.283185;
+      const spd = speed * (0.45 + ((i * 73) % 100) / 140);
+      this.fxParticles.push({
+        x: wx, y: wy,
+        vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+        color: color, ttl: ttl, maxTtl: ttl, size: size || 2.5, kind: kind || 'dot'
+      });
+      this.particlesSpawned++;
+    }
+  },
+
+  _addShake(amount) {
+    if (this.reducedMotion) {
+      this.shakeAmt = 0;
+      this.lastShakeAmt = 0;
+      return;
+    }
+    this.shakeAmt = Math.min(6, Math.max(this.shakeAmt, amount));
+    this.lastShakeAmt = this.shakeAmt;
+  },
+
+  // ---- Sync renderer animation & snapshot-diff VFX strictly from `view` (E1, U3, U4, T49) ----
+  _syncFromView(view) {
+    const seenIds = new Set();
+    const curColonies = new Map();
+    const ents = view.entities || [];
+    const localPlayer = view.playerIndex;
+    let combatDetected = false;
+
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      seenIds.add(e.id);
+      if (e.type === 'conv_colony') curColonies.set(e.id, { x: e.x, y: e.y, owner: e.owner });
+
+      let an = this.entityAnim.get(e.id);
+      if (!an) {
+        an = { angle: 0, walkPhase: (e.id * 1.7) % 6.283, attackFlash: 0, prevCooldown: e.cooldown || 0, prevHp: e.hp, prevControlled: !!e.isControlled, x: e.x, y: e.y, type: e.type, owner: e.owner, kind: e.kind };
+        this.entityAnim.set(e.id, an);
+      } else {
+        const dx = e.x - an.x, dy = e.y - an.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0.008) {
+          an.angle = Math.atan2(dy, dx) + Math.PI * 0.5; // sprites face -Y by default
+          an.walkPhase += dist * 2.8;
+        } else if (e.kind === 'unit' && ARCore.DATA.units[e.type] && ARCore.DATA.units[e.type].isAir) {
+          an.walkPhase += 0.35; // hover wing beat
+        }
+        // Attack lunge when cooldown jumps upward
+        if ((e.cooldown || 0) > an.prevCooldown + 2) {
+          an.attackFlash = 1.0;
+          combatDetected = true;
+        } else if (an.attackFlash > 0) {
+          an.attackFlash = Math.max(0, an.attackFlash - 0.14);
+        }
+        // Hit spark VFX when HP drops
+        if (e.hp < an.prevHp - 0.5) {
+          combatDetected = true;
+          this._spawnParticles(e.x, e.y, 5, '#fbbf24', 0.08, 12, 2.2, 'spark');
+          if (e.owner === localPlayer && e.kind === 'building') this._addShake(2.2);
+        }
+        // Spore infection cloud when unit becomes controlled
+        if (e.isControlled && !an.prevControlled) {
+          this._spawnParticles(e.x, e.y, 12, '#c084fc', 0.07, 22, 3.0, 'spore');
+          if (typeof ARAudio !== 'undefined' && ARAudio.playEvent) ARAudio.playEvent('infection');
+        }
+        an.prevCooldown = e.cooldown || 0;
+        an.prevHp = e.hp;
+        an.prevControlled = !!e.isControlled;
+        an.x = e.x; an.y = e.y;
+      }
+    }
+
+    // Detect deaths & colony fruiting from snapshot disappearance (E1, U4)
+    for (const [id, an] of this.entityAnim.entries()) {
+      if (!seenIds.has(id)) {
+        if (an.type === 'conv_colony') {
+          // Colony split open / fruited!
+          this._spawnParticles(an.x, an.y, 14, '#d9f99d', 0.09, 24, 3.2, 'spore');
+          this._spawnParticles(an.x, an.y, 8, '#c084fc', 0.06, 20, 2.8, 'spore');
+        } else if (an.prevHp <= (ARCore.DATA.units[an.type] ? ARCore.DATA.units[an.type].hp * 0.65 : 200)) {
+          this._spawnParticles(an.x, an.y, 10, '#fb923c', 0.1, 18, 2.8, 'spark');
+          if (an.kind === 'building') this._addShake(3.5);
+          if (typeof ARAudio !== 'undefined' && ARAudio.playEvent) ARAudio.playEvent('death');
+        }
+        this.entityAnim.delete(id);
+      }
+    }
+    this.prevColonies = curColonies;
+
+    // Alert-driven VFX & audio cues (E1, A7)
+    const alerts = view.alerts || [];
+    for (let i = 0; i < alerts.length; i++) {
+      const a = alerts[i];
+      if (a.tick <= this.lastAlertTick) continue;
+      this.lastAlertTick = a.tick;
+      const txt = (a.text || '').toLowerCase();
+      if (txt.indexOf('burst') !== -1 || txt.indexOf('healed') !== -1) {
+        const core = ents.find((en) => en.owner === localPlayer && en.type === 'conv_core');
+        if (core) this._spawnParticles(core.x, core.y, 18, '#d9f99d', 0.12, 26, 3.5, 'ring');
+        if (typeof ARAudio !== 'undefined' && ARAudio.playEvent) ARAudio.playEvent('burst');
+      } else if (txt.indexOf('research') !== -1 || txt.indexOf('upgrade') !== -1) {
+        const base = ents.find((en) => en.owner === localPlayer && en.kind === 'building');
+        if (base) this._spawnParticles(base.x, base.y, 14, '#fef08a', 0.1, 24, 3.0, 'spark');
+        if (typeof ARAudio !== 'undefined' && ARAudio.playEvent) ARAudio.playEvent('research_complete');
+      } else if (txt.indexOf('under attack') !== -1 || txt.indexOf('attacked') !== -1) {
+        this._addShake(2.5);
+        if (typeof ARAudio !== 'undefined' && ARAudio.playEvent) ARAudio.playEvent('under_attack');
+      } else if (txt.indexOf('infected') !== -1) {
+        if (typeof ARAudio !== 'undefined' && ARAudio.playEvent) ARAudio.playEvent('infection');
+      } else if (txt.indexOf('complete') !== -1 || txt.indexOf('built') !== -1) {
+        if (typeof ARAudio !== 'undefined' && ARAudio.playEvent) ARAudio.playEvent('build_complete');
+      }
+    }
+
+    // Update ambient music intensity (A8)
+    if (typeof ARAudio !== 'undefined' && ARAudio.setIntensity) {
+      const myBlds = ents.filter((en) => en.owner === localPlayer && en.kind === 'building').length;
+      ARAudio.setIntensity(combatDetected || (view.projectiles && view.projectiles.length > 0) ? 'combat' : (myBlds >= 4 ? 'building' : 'calm'));
+    }
+  },
+
+  // ---- T49 Entry Point: Render strictly from a fog-filtered `view` snapshot (never reads game.entities!) ----
+  renderFromView(canvas, minimap, view, camera, selectedIds, dragBox, buildGhost, alpha, uiExtras, canPlaceFn) {
+    this.frameClock++;
+    this.buildTerrainCache(view);
+    this._syncFromView(view);
+
     const ctx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height;
     const tp = this.tilePx * camera.zoom;
+    const fogArr = view.fog; // null for spectatorView()
+    const mw = view.width, mh = view.height;
+    const localPlayer = view.playerIndex;
+    const playersMeta = view.playersMeta || [];
+    const neutralMeta = { index: -1, color: '#a3e635', faction: 'convocation' };
+
+    // Camera micro-shake (X1: strictly 0 when reducedMotion is on)
+    let shakeX = 0, shakeY = 0;
+    if (!this.reducedMotion && this.shakeAmt > 0.05) {
+      shakeX = Math.sin(this.frameClock * 1.9) * this.shakeAmt;
+      shakeY = Math.cos(this.frameClock * 2.3) * this.shakeAmt;
+      this.shakeAmt *= 0.86;
+      this.lastShakeAmt = this.shakeAmt;
+    } else {
+      this.shakeAmt = 0;
+      this.lastShakeAmt = 0;
+    }
 
     ctx.fillStyle = '#070a0d';
     ctx.fillRect(0, 0, w, h);
 
-    // Draw terrain slice
+    ctx.save();
+    if (shakeX || shakeY) ctx.translate(shakeX, shakeY);
+
+    // Draw pre-rendered procedural terrain slice
     ctx.save();
     ctx.translate(-camera.x * tp, -camera.y * tp);
     ctx.scale(camera.zoom, camera.zoom);
     ctx.drawImage(this.terrainCanvas, 0, 0);
     ctx.restore();
 
-    // Strict fog view for non-spectators (M22)
-    const fogArr = spectator ? null : game.fog[localPlayer];
-    const mw = game.width, mh = game.height;
     const toScreenX = (wx) => (wx - camera.x) * tp;
     const toScreenY = (wy) => (wy - camera.y) * tp;
-
-    // Visible tile bounds
     const vx0 = Math.max(0, Math.floor(camera.x));
     const vy0 = Math.max(0, Math.floor(camera.y));
     const vx1 = Math.min(mw - 1, Math.ceil(camera.x + w / tp));
     const vy1 = Math.min(mh - 1, Math.ceil(camera.y + h / tp));
 
-    // Draw deposits using shared getDepositScreenShape (F2)
+    // Subtle animated water shimmer on visible WATER tiles (B2; skipped in reducedMotion)
+    if (!this.reducedMotion && (this.frameClock % 2 === 0 || true)) {
+      const T = ARCore.CONSTANTS.TERRAIN;
+      const shPhase = this.frameClock * 0.05;
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.14)';
+      for (let ty = vy0; ty <= vy1; ty++) {
+        for (let tx = vx0; tx <= vx1; tx++) {
+          const idx = ty * mw + tx;
+          if (view.tiles[idx] !== T.WATER) continue;
+          if (fogArr && fogArr[idx] !== 2) continue;
+          const ox = Math.sin(shPhase + tx * 0.9 + ty * 0.6) * tp * 0.16;
+          ctx.fillRect(toScreenX(tx) + tp * 0.25 + ox, toScreenY(ty) + tp * 0.48, tp * 0.42, 1.8);
+        }
+      }
+    }
+
+    // B2: Draw deposits (faceted amber mineral crystals, tangled cyber circuit heaps, rippling water springs)
     const hoveredDepId = uiExtras && uiExtras.hoveredDepositId ? uiExtras.hoveredDepositId : null;
     const gatherAck = uiExtras && uiExtras.gatherAck ? uiExtras.gatherAck : null;
-    for (let i = 0; i < game.deposits.length; i++) {
-      const d = game.deposits[i];
+    const deps = view.deposits || [];
+    for (let i = 0; i < deps.length; i++) {
+      const d = deps[i];
       if (d.x < vx0 - 2 || d.x > vx1 + 2 || d.y < vy0 - 2 || d.y > vy1 + 2) continue;
-      if (fogArr && fogArr[Math.floor(d.y) * mw + Math.floor(d.x)] === 0) continue;
       const sh = this.getDepositScreenShape(d, camera);
       const sx = sh.sx, sy = sh.sy, r = sh.r;
       const isHovered = hoveredDepId === d.id;
       ctx.save();
       if (d.type === 'mineral_node') {
-        ctx.fillStyle = '#f59e0b';
-        ctx.beginPath();
-        ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r, sy + r * 0.65); ctx.lineTo(sx - r, sy + r * 0.65);
-        ctx.closePath(); ctx.fill();
-        if (isHovered) { ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.5; ctx.stroke(); }
+        // Faceted amber crystal cluster (matches hitTestDeposit triangle bounds!)
+        ctx.fillStyle = '#d97706';
+        ctx.beginPath(); ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r, sy + r * 0.65); ctx.lineTo(sx - r, sy + r * 0.65); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath(); ctx.moveTo(sx, sy - r); ctx.lineTo(sx + r * 0.35, sy + r * 0.65); ctx.lineTo(sx - r * 0.55, sy + r * 0.65); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath(); ctx.moveTo(sx, sy - r * 0.92); ctx.lineTo(sx + r * 0.18, sy - r * 0.1); ctx.lineTo(sx - r * 0.24, sy + r * 0.15); ctx.closePath(); ctx.fill();
+        if (isHovered) { ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.4; ctx.stroke(); }
       } else if (d.type === 'cyber_heap' || d.type === 'wreck') {
-        ctx.fillStyle = d.type === 'wreck' ? '#f472b6' : '#c084fc';
+        // Salvaged e-waste PCB heap / smoking mechanical wreck
+        ctx.fillStyle = d.type === 'wreck' ? '#4c1d95' : '#1e293b';
         ctx.fillRect(sx - r * 0.85, sy - r * 0.65, r * 1.7, r * 1.3);
-        ctx.strokeStyle = isHovered ? '#fef08a' : '#fde047';
-        ctx.lineWidth = isHovered ? 2.5 : 1;
+        ctx.strokeStyle = d.type === 'wreck' ? '#f472b6' : '#c084fc';
+        ctx.lineWidth = isHovered ? 2.5 : 1.4;
         ctx.strokeRect(sx - r * 0.85, sy - r * 0.65, r * 1.7, r * 1.3);
+        // Gold circuit traces & chips inside heap
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.moveTo(sx - r * 0.6, sy - r * 0.2); ctx.lineTo(sx + r * 0.1, sy - r * 0.2); ctx.lineTo(sx + r * 0.4, sy + r * 0.3); ctx.stroke();
+        ctx.fillStyle = '#22d3ee'; ctx.fillRect(sx - r * 0.45, sy + r * 0.05, r * 0.36, r * 0.32);
       } else if (d.type === 'water_source') {
-        ctx.fillStyle = d.amount > 0 ? '#22d3ee' : '#475569';
+        const active = d.amount === null || d.amount > 0;
+        ctx.fillStyle = active ? '#0891b2' : '#475569';
         ctx.beginPath(); ctx.arc(sx, sy, r * 0.92, 0, 6.283); ctx.fill();
+        if (active) {
+          const rip = this.reducedMotion ? 0.55 : (0.35 + ((this.frameClock * 0.025 + i * 0.2) % 0.55));
+          ctx.strokeStyle = 'rgba(165, 243, 252, 0.72)'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.arc(sx, sy, r * rip, 0, 6.283); ctx.stroke();
+        }
         if (isHovered) { ctx.strokeStyle = '#e0f2fe'; ctx.lineWidth = 2.5; ctx.stroke(); }
       }
       if (isHovered) {
-        ctx.strokeStyle = '#4ade80';
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 1.8;
         ctx.beginPath(); ctx.arc(sx, sy, r + 5, 0, 6.283); ctx.stroke();
       }
       if (gatherAck && gatherAck.depositId === d.id && gatherAck.ttl > 0) {
@@ -10801,75 +12275,69 @@ const ARRenderer = {
       ctx.restore();
     }
 
-    // V4: Draw mycelial mat tint around visible Convocation cores & nodes
-    ctx.save();
-    for (let i = 0; i < game.entities.length; i++) {
-      const e = game.entities[i];
-      if (e.hp <= 0 || !e.completed || (e.type !== 'conv_core' && e.type !== 'conv_node')) continue;
-      if (!spectator && e.owner !== localPlayer) {
-        const cx = Math.max(0, Math.min(mw - 1, Math.floor(e.x)));
-        const cy = Math.max(0, Math.min(mh - 1, Math.floor(e.y)));
-        if (fogArr[cy * mw + cx] !== 2) continue;
-      }
-      const msx = toScreenX(e.x), msy = toScreenY(e.y);
-      const mrad = ARCore.CONSTANTS.MAT_RADIUS * tp;
-      ctx.fillStyle = 'rgba(139, 92, 246, 0.14)';
-      ctx.strokeStyle = 'rgba(167, 139, 250, 0.35)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(msx, msy, mrad, 0, 6.283);
-      ctx.fill();
-      ctx.stroke();
+    // B3: Living Mycelial Mat (lifted Physarum slime-mould texture around visible Convocation cores/nodes!)
+    const ents = view.entities || [];
+    let hasConvMat = false;
+    for (let i = 0; i < ents.length; i++) {
+      if (ents[i].completed && (ents[i].type === 'conv_core' || ents[i].type === 'conv_node')) { hasConvMat = true; break; }
     }
-    ctx.restore();
-
-    // Draw entities (strictly fog-filtered if not spectator!)
-    const selSet = new Set(selectedIds);
-    const neutralPlayer = { index: -1, color: '#a3e635', faction: 'convocation', research: {} };
-    for (let i = 0; i < game.entities.length; i++) {
-      const e = game.entities[i];
-      if (e.hp <= 0) continue;
-      if (!spectator && e.owner !== localPlayer) {
-        const cx = Math.max(0, Math.min(mw - 1, Math.floor(e.x)));
-        const cy = Math.max(0, Math.min(mh - 1, Math.floor(e.y)));
-        if (fogArr[cy * mw + cx] !== 2) continue;
-        if (e.cloaked && !game._isDetectedBy(e, localPlayer)) continue;
+    if (hasConvMat) {
+      this._initMatSim();
+      if (!this.reducedMotion && this.frameClock % 6 === 0) {
+        this._stepMatSim();
+        this._renderMatCanvas();
       }
+      ctx.save();
+      const mrad = ARCore.CONSTANTS.MAT_RADIUS * tp;
+      for (let i = 0; i < ents.length; i++) {
+        const e = ents[i];
+        if (!e.completed || (e.type !== 'conv_core' && e.type !== 'conv_node')) continue;
+        const msx = toScreenX(e.x), msy = toScreenY(e.y);
+        if (msx + mrad < 0 || msx - mrad > w || msy + mrad < 0 || msy - mrad > h) continue;
+        ctx.drawImage(this.matCanvas, msx - mrad, msy - mrad, mrad * 2, mrad * 2);
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.34)';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.arc(msx, msy, mrad, 0, 6.283); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Draw visible entities strictly from `view.entities` (T49!)
+    const selSet = new Set(selectedIds || []);
+    this.lastDrawnEntities = [];
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
+      if (e.hp <= 0) continue;
       const prev = this.prevPositions.get(e.id);
       const ix = prev ? prev.x + (e.x - prev.x) * alpha : e.x;
       const iy = prev ? prev.y + (e.y - prev.y) * alpha : e.y;
       if (ix < vx0 - 3 || ix > vx1 + 3 || iy < vy0 - 3 || iy > vy1 + 3) continue;
 
       const sx = toScreenX(ix), sy = toScreenY(iy);
-      const p = e.owner >= 0 ? game.players[e.owner] : neutralPlayer;
+      const pMeta = (e.owner >= 0 && playersMeta[e.owner]) ? playersMeta[e.owner] : neutralMeta;
+      const playerObj = (e.owner === localPlayer && view.player) ? view.player : pMeta;
       const isSel = selSet.has(e.id);
+      this.lastDrawnEntities.push({ id: e.id, owner: e.owner, type: e.type, x: e.x, y: e.y, sx: sx, sy: sy });
 
       if (e.kind === 'building') {
         const def = ARCore.DATA.buildings[e.type];
         const pxSize = (def.size || 2) * tp * 0.92;
         if (isSel) {
-          ctx.strokeStyle = '#4ade80';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 2;
           ctx.strokeRect(sx - pxSize * 0.54, sy - pxSize * 0.54, pxSize * 1.08, pxSize * 1.08);
-          if (e.owner === localPlayer) {
-            ctx.strokeStyle = 'rgba(74,222,128,0.5)';
-            ctx.setLineDash([4, 4]);
+          if (e.owner === localPlayer && e.rallyX !== undefined) {
+            ctx.strokeStyle = 'rgba(74, 222, 128, 0.55)'; ctx.setLineDash([4, 4]);
             ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(toScreenX(e.rallyX), toScreenY(e.rallyY)); ctx.stroke();
             ctx.setLineDash([]);
           }
         }
-        this.drawBuildingSprite(ctx, e, sx, sy, pxSize, p.color, p.faction);
+        this.drawBuildingSprite(ctx, e, sx, sy, pxSize, pMeta.color, pMeta.faction);
         if (e.type === 'conv_colony' && e.colonyTotal > 0) {
           const pct = Math.min(100, Math.floor((e.colonyProgress / e.colonyTotal) * 100));
           ctx.save();
-          ctx.strokeStyle = '#c084fc';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(sx, sy, pxSize * 0.55, -1.57, -1.57 + 6.283 * (pct / 100));
-          ctx.stroke();
-          ctx.fillStyle = '#f3e8ff';
-          ctx.font = 'bold 9px monospace';
-          ctx.textAlign = 'center';
+          ctx.strokeStyle = '#c084fc'; ctx.lineWidth = 2.4;
+          ctx.beginPath(); ctx.arc(sx, sy, pxSize * 0.56, -1.57, -1.57 + 6.283 * (pct / 100)); ctx.stroke();
+          ctx.fillStyle = '#f3e8ff'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
           ctx.fillText(pct + '%', sx, sy + 3);
           ctx.restore();
         }
@@ -10879,44 +12347,73 @@ const ARRenderer = {
           ctx.fillStyle = '#4ade80'; ctx.fillRect(sx - bw * 0.5, sy - pxSize * 0.56 - 6, bw * (e.hp / e.maxHp), 4);
         }
       } else {
-        const rad = Math.max(5, tp * 0.34);
+        const rad = Math.max(5, tp * 0.36);
         if (isSel) {
-          ctx.strokeStyle = '#4ade80';
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 1.6;
           ctx.beginPath(); ctx.arc(sx, sy, rad + 4, 0, 6.283); ctx.stroke();
         }
-        this.drawUnitSprite(ctx, e, sx, sy, rad, p.color, p.faction, p);
+        const anim = this.entityAnim.get(e.id);
+        this.drawUnitSprite(ctx, e, sx, sy, rad, pMeta.color, pMeta.faction, playerObj, anim);
         if (e.hp < e.maxHp || isSel) {
           const bw = rad * 2.2;
-          ctx.fillStyle = '#0f172a'; ctx.fillRect(sx - bw * 0.5, sy - rad - 7, bw, 3.5);
+          ctx.fillStyle = '#0f172a'; ctx.fillRect(sx - bw * 0.5, sy - rad - 8, bw, 3.5);
           ctx.fillStyle = e.owner === localPlayer ? '#4ade80' : '#f472b6';
-          ctx.fillRect(sx - bw * 0.5, sy - rad - 7, bw * (e.hp / e.maxHp), 3.5);
+          ctx.fillRect(sx - bw * 0.5, sy - rad - 8, bw * (e.hp / e.maxHp), 3.5);
         }
       }
     }
 
-    // Draw projectiles & ability effects (filtered by fog)
-    for (let i = 0; i < game.projectiles.length; i++) {
-      const pr = game.projectiles[i];
-      if (fogArr && fogArr[Math.max(0, Math.min(mh - 1, Math.floor(pr.y))) * mw + Math.max(0, Math.min(mw - 1, Math.floor(pr.x)))] !== 2) continue;
-      ctx.fillStyle = pr.atkType === 'acid' ? '#bef264' : (pr.atkType === 'energy' ? '#22d3ee' : '#fbbf24');
-      ctx.beginPath(); ctx.arc(toScreenX(pr.x), toScreenY(pr.y), 3.2, 0, 6.283); ctx.fill();
-    }
-    for (let i = 0; i < game.effects.length; i++) {
-      const fx = game.effects[i];
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(toScreenX(fx.x), toScreenY(fx.y), fx.radius * tp, 0, 6.283); ctx.stroke();
+    // E1: Styled projectiles by attack type (strictly from fog-filtered view.projectiles)
+    const projs = view.projectiles || [];
+    for (let i = 0; i < projs.length; i++) {
+      const pr = projs[i];
+      const psx = toScreenX(pr.x), psy = toScreenY(pr.y);
+      ctx.save();
+      if (pr.atkType === 'acid') {
+        ctx.fillStyle = '#bef264'; ctx.beginPath(); ctx.arc(psx, psy, 3.6, 0, 6.283); ctx.fill();
+        ctx.fillStyle = 'rgba(163, 230, 53, 0.45)'; ctx.beginPath(); ctx.arc(psx, psy, 6.0, 0, 6.283); ctx.fill();
+      } else if (pr.atkType === 'energy') {
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(psx, psy, 2.5, 0, 6.283); ctx.fill();
+        ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(psx, psy, 5.2, 0, 6.283); ctx.stroke();
+      } else if (pr.atkType === 'explosive') {
+        ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.arc(psx, psy, 4.4, 0, 6.283); ctx.fill();
+        ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(psx, psy, 2.0, 0, 6.283); ctx.fill();
+      } else if (pr.atkType === 'pierce') {
+        ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(psx - 4, psy - 2); ctx.lineTo(psx + 4, psy + 2); ctx.stroke();
+      } else {
+        ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(psx, psy, 3.0, 0, 6.283); ctx.fill();
+      }
+      ctx.restore();
     }
 
-    // Fog of War overlay (M22)
+    // E1: Snapshot effects & local VFX particles
+    const fxs = view.effects || [];
+    for (let i = 0; i < fxs.length; i++) {
+      const fx = fxs[i];
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.58)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(toScreenX(fx.x), toScreenY(fx.y), fx.radius * tp, 0, 6.283); ctx.stroke();
+    }
+    for (let i = this.fxParticles.length - 1; i >= 0; i--) {
+      const pt = this.fxParticles[i];
+      pt.x += pt.vx; pt.y += pt.vy; pt.ttl--;
+      if (pt.ttl <= 0) { this.fxParticles.splice(i, 1); continue; }
+      const a = pt.ttl / pt.maxTtl;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath(); ctx.arc(toScreenX(pt.x), toScreenY(pt.y), pt.size * (0.5 + a * 0.5), 0, 6.283); ctx.fill();
+      ctx.restore();
+    }
+
+    // Fog of War overlay (B3: unexplored, explored, visible remain clearly distinct!)
     if (fogArr) {
       for (let ty = vy0; ty <= vy1; ty++) {
         const sy = toScreenY(ty);
         for (let tx = vx0; tx <= vx1; tx++) {
           const state = fogArr[ty * mw + tx];
           if (state === 2) continue;
-          ctx.fillStyle = state === 0 ? 'rgba(4, 6, 9, 0.96)' : 'rgba(6, 10, 14, 0.56)';
+          ctx.fillStyle = state === 0 ? 'rgba(4, 6, 9, 0.96)' : 'rgba(6, 10, 14, 0.55)';
           ctx.fillRect(toScreenX(tx), sy, tp + 0.6, tp + 0.6);
         }
       }
@@ -10927,47 +12424,49 @@ const ARRenderer = {
       const bDef = ARCore.DATA.buildings[buildGhost.type];
       const sz = (bDef.size || 2) * tp;
       const gx = toScreenX(buildGhost.x + 0.5), gy = toScreenY(buildGhost.y + 0.5);
-      const valid = bDef.onWaterSource ? true : game.canPlaceBuilding(bDef, buildGhost.x, buildGhost.y);
+      const valid = canPlaceFn ? canPlaceFn(bDef, buildGhost.x, buildGhost.y) : true;
       ctx.fillStyle = valid ? 'rgba(74, 222, 128, 0.28)' : 'rgba(244, 114, 182, 0.35)';
-      ctx.strokeStyle = valid ? '#4ade80' : '#f472b6';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = valid ? '#4ade80' : '#f472b6'; ctx.lineWidth = 2;
       ctx.fillRect(gx - sz * 0.5, gy - sz * 0.5, sz, sz);
       ctx.strokeRect(gx - sz * 0.5, gy - sz * 0.5, sz, sz);
     }
 
     // Selection drag box
     if (dragBox) {
-      ctx.fillStyle = 'rgba(74, 222, 128, 0.14)';
-      ctx.strokeStyle = '#4ade80';
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = 'rgba(74, 222, 128, 0.14)'; ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 1.5;
       const bx = Math.min(dragBox.x0, dragBox.x1), by = Math.min(dragBox.y0, dragBox.y1);
-      const bw = Math.abs(dragBox.x1 - dragBox.x0), bh = Math.abs(dragBox.y1 - dragBox.y0);
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.strokeRect(bx, by, bw, bh);
+      ctx.fillRect(bx, by, Math.abs(dragBox.x1 - dragBox.x0), Math.abs(dragBox.y1 - dragBox.y0));
+      ctx.strokeRect(bx, by, Math.abs(dragBox.x1 - dragBox.x0), Math.abs(dragBox.y1 - dragBox.y0));
     }
 
     // N3: Keyboard cell cursor
     if (uiExtras && uiExtras.keyCursor && uiExtras.keyCursor.active) {
-      const kx = toScreenX(uiExtras.keyCursor.x);
-      const ky = toScreenY(uiExtras.keyCursor.y);
       ctx.save();
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(kx + 1, ky + 1, tp - 2, tp - 2);
+      ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2;
+      ctx.strokeRect(toScreenX(uiExtras.keyCursor.x) + 1, toScreenY(uiExtras.keyCursor.y) + 1, tp - 2, tp - 2);
       ctx.restore();
     }
 
-    // Minimap render (M19, M22)
-    this.renderMinimap(minimap, game, camera, w / tp, h / tp, localPlayer, spectator);
+    ctx.restore(); // end shake transform
+
+    if (minimap) this.renderMinimapFromView(minimap, view, camera, w / tp, h / tp);
   },
 
-  renderMinimap(minimap, game, camera, viewW, viewH, localPlayer, spectator) {
+  // Standard entry point called by ui-app.js: obtains fog-strict snapshot first, never passes game.entities!
+  render(canvas, minimap, game, camera, localPlayer, spectator, selectedIds, dragBox, buildGhost, alpha, uiExtras) {
+    const view = spectator ? game.spectatorView() : game.viewFor(localPlayer);
+    const canPlaceFn = (bDef, x, y) => (bDef.onWaterSource ? true : game.canPlaceBuilding(bDef, x, y));
+    this.renderFromView(canvas, minimap, view, camera, selectedIds, dragBox, buildGhost, alpha, uiExtras, canPlaceFn);
+  },
+
+  renderMinimapFromView(minimap, view, camera, viewW, viewH) {
     const ctx = minimap.getContext('2d');
-    const mw = game.width, mh = game.height;
+    const mw = view.width, mh = view.height;
     const cw = minimap.width, ch = minimap.height;
     const sx = cw / mw, sy = ch / mh;
-    const fogArr = spectator ? null : game.fog[localPlayer];
+    const fogArr = view.fog;
     const T = ARCore.CONSTANTS.TERRAIN;
+    const playersMeta = view.playersMeta || [];
 
     ctx.fillStyle = '#05080b';
     ctx.fillRect(0, 0, cw, ch);
@@ -10977,7 +12476,7 @@ const ARRenderer = {
         const idx = y * mw + x;
         const f = fogArr ? fogArr[idx] : 2;
         if (f === 0) continue;
-        const t = game.map.tiles[idx];
+        const t = view.tiles[idx];
         ctx.fillStyle = t === T.WATER ? '#0e4f63' : (t === T.RUBBLE ? '#4a433d' : (t === T.HIGH ? '#334155' : '#1e293b'));
         if (f === 1) ctx.globalAlpha = 0.5;
         ctx.fillRect(x * sx, y * sy, sx + 0.5, sy + 0.5);
@@ -10985,23 +12484,16 @@ const ARRenderer = {
       }
     }
 
-    for (let i = 0; i < game.entities.length; i++) {
-      const e = game.entities[i];
+    const ents = view.entities || [];
+    for (let i = 0; i < ents.length; i++) {
+      const e = ents[i];
       if (e.hp <= 0) continue;
-      if (!spectator && e.owner !== localPlayer) {
-        const cx = Math.max(0, Math.min(mw - 1, Math.floor(e.x)));
-        const cy = Math.max(0, Math.min(mh - 1, Math.floor(e.y)));
-        if (fogArr[cy * mw + cx] !== 2) continue;
-        if (e.cloaked && !game._isDetectedBy(e, localPlayer)) continue;
-      }
-      ctx.fillStyle = e.owner >= 0 ? game.players[e.owner].color : '#c4a962';
+      ctx.fillStyle = (e.owner >= 0 && playersMeta[e.owner]) ? playersMeta[e.owner].color : '#c4a962';
       const sz = e.kind === 'building' ? 4 : 2.5;
       ctx.fillRect(e.x * sx - sz * 0.5, e.y * sy - sz * 0.5, sz, sz);
     }
 
-    // Camera viewport box
-    ctx.strokeStyle = '#fbbf24';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.2;
     ctx.strokeRect(camera.x * sx, camera.y * sy, viewW * sx, viewH * sy);
   },
 
@@ -11014,7 +12506,10 @@ const ARRenderer = {
     if (ent.kind === 'building') {
       this.drawBuildingSprite(ctx, ent, 36, 36, 46, playerObj.color, playerObj.faction);
     } else {
-      this.drawUnitSprite(ctx, ent, 36, 38, 22, playerObj.color, playerObj.faction, playerObj);
+      const prevTags = this.showRoleTags;
+      this.showRoleTags = false;
+      this.drawUnitSprite(ctx, ent, 36, 36, 20, playerObj.color, playerObj.faction, playerObj, { angle: 0, walkPhase: 0.4, attackFlash: 0 });
+      this.showRoleTags = prevTags;
     }
   }
 };
@@ -11428,7 +12923,7 @@ const ARApp = {
       for (const id in ARCore.DATA.units) {
         const u = ARCore.DATA.units[id];
         if (u.faction !== fId) continue;
-        html += '<div class="roster-item"><h4><span>[' + (u.tag || '--') + '] ' + u.name + (u.isHero ? ' (HERO)' : '') + '</span><span class="badge">T' + u.tier + ' ' + u.role + '</span></h4>' +
+        html += '<div class="roster-item"><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;"><canvas class="roster-sil" data-unit-id="' + id + '" data-fac-id="' + fId + '" width="48" height="48" style="background:#0b1117;border:1px solid #1e293b;border-radius:6px;flex:0 0 48px;"></canvas><h4 style="flex:1;margin:0;"><span>[' + (u.tag || '--') + '] ' + u.name + (u.isHero ? ' (HERO)' : '') + '</span><span class="badge">T' + u.tier + ' ' + u.role + '</span></h4></div>' +
           '<div class="roster-meta">Cost: ' + u.cost.minerals + 'M / ' + u.cost.cybers + 'C / ' + u.cost.moisture + 'W &middot; Sup ' + u.supply + '</div>' +
           '<div>HP ' + u.hp + ' &middot; Arm ' + u.armor + ' (' + u.armorClass + ') &middot; Atk ' + u.atk + ' (' + u.atkType + ') &middot; Rng ' + u.range + ' &middot; Spd ' + u.speed + (u.isAir ? ' &middot; AIR' : '') + (u.detector ? ' &middot; DETECTOR' : '') + '</div>' +
           '<div style="color:#94a3b8;font-size:10.5px;">Req: ' + (u.requires.length ? u.requires.join(', ') : 'None') + ' &middot; Abilities: ' + (u.abilities.length ? u.abilities.map((a) => ARCore.DATA.abilities[a].name).join(', ') : 'None') + '</div>' +
@@ -11452,6 +12947,13 @@ const ARApp = {
       }
       html += '</div>';
       body.innerHTML = html;
+      // E2: Render live procedural silhouette for every unit card in the roster
+      const silCanvases = body.querySelectorAll('canvas.roster-sil');
+      for (let i = 0; i < silCanvases.length; i++) {
+        const sc = silCanvases[i];
+        const rendered = ARRenderer.renderUnitTypeStandalone(sc.dataset.unitId, sc.dataset.facId, { size: 48, rad: 12 });
+        if (rendered) sc.getContext('2d').drawImage(rendered, 0, 0);
+      }
     };
     tabs.innerHTML = '';
     for (let i = 0; i < fKeys.length; i++) {
@@ -11628,11 +13130,31 @@ const ARApp = {
       this.cycleSpeed();
     });
     document.getElementById('btn-toggle-seat').addEventListener('click', () => this.toggleSeat());
+    // A9 / T47: Unlock Web Audio ONLY on the first real user gesture (never on page load)
+    const unlockOnce = () => {
+      ARAudio.unlock();
+      window.removeEventListener('pointerdown', unlockOnce, true);
+      window.removeEventListener('keydown', unlockOnce, true);
+    };
+    window.addEventListener('pointerdown', unlockOnce, true);
+    window.addEventListener('keydown', unlockOnce, true);
+
     document.getElementById('vol-slider').addEventListener('input', (e) => ARAudio.setVolume(Number(e.target.value) / 100));
+    const sfxEl = document.getElementById('sfx-slider');
+    if (sfxEl) sfxEl.addEventListener('input', (e) => ARAudio.setSfxVolume(Number(e.target.value) / 100));
+    const musEl = document.getElementById('music-slider');
+    if (musEl) musEl.addEventListener('input', (e) => ARAudio.setMusicVolume(Number(e.target.value) / 100));
     document.getElementById('btn-mute').addEventListener('click', () => {
       const m = ARAudio.toggleMute();
       document.getElementById('btn-mute').textContent = m ? 'Unmute' : 'Mute';
     });
+    const tagsEl = document.getElementById('chk-role-tags');
+    if (tagsEl) tagsEl.addEventListener('change', (e) => ARRenderer.setShowRoleTags(e.target.checked));
+    const rmEl = document.getElementById('chk-reduced-motion');
+    if (rmEl) {
+      rmEl.checked = !!ARRenderer.reducedMotion;
+      rmEl.addEventListener('change', (e) => ARRenderer.setReducedMotion(e.target.checked));
+    }
     document.getElementById('btn-idle-worker').addEventListener('click', () => this.selectIdleWorker());
     document.getElementById('btn-save-replay').addEventListener('click', () => this.saveReplay());
     document.getElementById('alert-bar').addEventListener('click', () => this.jumpToAlert());

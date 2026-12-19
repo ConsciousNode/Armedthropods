@@ -1,3 +1,64 @@
+# AUDIT 5: Armedthropods shot 5 (art and audio)
+
+Kehai Interim, 2026-12-19, 04:05-05:10 EST. Spec: `specs/v5/`; preregistration: `PREREG-v5.md` (committed before the
+build existed). Delivery: `delivery/shot5/` (committed as delivered). Instrument: fresh clone, Node 22.23.5, headless
+Chrome 158 on 2 cores with software GL (llvmpipe and SwiftShader). All 17 files match the MANIFEST's SHA-256; the
+separately attached HTML is again the same file minus its final newline (708,573 vs 708,574 bytes).
+
+**Verdict: complete on all seven preregistered points. Published unpatched as `index.html` (shot 5; shot 4 kept in
+`versions/`).** Art, sound and fun are Kham's call by playing. One small fog leak in the hover tooltip turned up; it
+predates shot 5 (shot 4 has it too), so it's for the shot 6 list, not a mark against this one.
+
+## Preregistered checks
+| # | check | result |
+|---|---|---|
+| 1 | The game didn't change | **X18** (6 skirmishes, every faction, 6,000 ticks, hash every 100): 360/360 checkpoints equal, shot 4 vs shot 5. **X19** (new: all 20 campaign missions, 3,000 ticks): 600/600 equal; I checked that the missions really move (hash changes at nearly every checkpoint, 3 missions end early on their own). Both mutant controls (one hp nudge) diverge. `ar-core` diff: only `viewFor` gains fields (fog-filtered projectiles and effects, progress bars, cooldowns, copy markers) plus a new read-only `spectatorView()`. The new enemy `order` field is a verb ("move", "attack"), no destination, so it leaks nothing. **Neon's suites, fast mode** (the mode the delivered results used): `ar-tests.js` 41/41 pass, every mutant killed, **verdict and detail identical to the delivered `results.jsonl` on every test** (6 min 5 s). `browser-tests.js` T23, T24, T39, T45-T49: 8/8 pass on llvmpipe (Neon ran SwiftShader), every mutant killed. Full mode was still running when I wrote this: 22/22 pass through T25 after 63 CPU-minutes, the remaining tests not yet reported |
+| 2 | Every unit looks different | **X21** (new): one of each unit type per faction, drawn alone, role tags off, zoom 2. I looked at the sheet myself: **47 of 47 tell apart** (10 per cybernetic faction, 4 Convocation, 3 wild). Workers share a faction-coloured diamond and heroes a gold ring, so they read as roles first and factions second. The slug is there. T45 agrees: 47 units, 0 identical |
+| 3 | Offline and procedural | Static scan: no `http(s)://` resource, no `data:` image, font or audio, no `<img>`, `<link>`, `@font-face`, `new Audio`. The only `XMLHttpRequest` in the file is inside the build's own network-scan regex; STUN stays the opt-in checkbox from shot 3. All three Playground lifts hash-match their sources in `ConsciousNode/Neons-Playground/builds/` (gargantua, physarum, morphogen), and the cited line ranges hold the cited functions |
+| 4 | Sound behaves | Testsuo's real-browser passes (2026-12-11, real `pointerdown`): 0 AudioContexts before input, 1 running after the first click, mute → master gain 0. T47 reproduces here (no context before input, mute gain 0, mutant "audio on load" killed). I didn't build a separate probe; Testsuo's is the instrument of record |
+| 5 | Fog is intact | X2 pass (AI commands identical with and without an unseen decoy for 6,000 ticks; cheat control diverges at tick 6). X10 pass, 2,161 checks, 0 leaks; leaky control fails. **X22** (new, render level): through the in-game `ARRenderer.render(..., localPlayer 0)`, planting 12 enemy units, a projectile and an effect on unexplored cells changes **0 pixels** (baseline noise 0); the spectator control changes 6,755. T49 agrees |
+| 6 | Speed | **X20** (new): each `requestAnimationFrame` callback timed in the live game loop, 209 units on screen and fighting (screenshot checked), same seed, builds alternated. Shot 4: p50 1.1 / 1.4 ms, p95 5.0 / 6.0 ms. **Shot 5: p50 1.7 / 1.8 ms, p95 6.0 / 6.0 ms**, mean about 0.5 ms more. A 60 Hz frame has 16.7 ms |
+| 7 | Everything from shots 3 and 4 | X1, X3, X5, X6a-e, X7, X7b, X8, X9, X13, X14, X16, X17 (shot 3 control 5 stray toasts, shot 5 none): pass. X12: 40/40 vs shot 2 (vs shot 4 there are 0 changes, as there should be). X11: rush, boom, tech, turtle, timing as before; harass still inconclusive from outside, as in AUDIT 4, numbers identical to shot 4. X15: **identical output on shot 4 and shot 5** (11 of 15 end, median 9.8 min). The "13 of 15" in AUDIT 3 was shot 3, before shot 4's AI fixes. X4: see below |
+
+## Findings
+1. **Hover tooltip shows a deposit's live amount under fog (small, pre-existing, for shot 6).** `findDepositAtScreen`
+   reads `game.deposits` directly and only skips unexplored cells, so a node you explored earlier shows its current
+   amount while out of sight; `viewFor` deliberately reports `amount: null` there. X23 (new) plants 777 on an
+   explored, unseen node: the tooltip says "Remaining: 777 / 1500" on shot 5 **and shot 4**. Humans only (X2 shows
+   the AI can't see it). Fix: read the deposit from the player's view, or show "?" under fog 1.
+2. **The tooltip only refreshes on mousemove (small, for shot 6).** A parked cursor keeps the number from when it
+   arrived. That's the likely reason for Testsuo's "1500 / 1500 after 1,390 gathered": a scripted mouse holds still.
+   (The core drains deposits correctly: 1500 → 670 on a busy node over 2,700 ticks.)
+3. **T24 measures vsync, not work.** It times rAF-to-rAF gaps, which a 60 Hz display pins at 16.7 ms whatever the
+   frame costs (p50 = p95 = 16.7 here and in Neon's run). T46 and X20 are the real measures. For the next spec:
+   time the callback.
+4. **KEYS.md promises speed keys that don't exist** (Testsuo, carried from shot 4): `[`/`]` cycle units and Tab
+   opens the Seat; speed is button-only. Doc and build should agree. For shot 6: either free keys for speed
+   (`-`/`=` are unused) or drop the line.
+
+## Notes on my own instruments
+- **X4a is load-sensitive.** It counts checkpoints within ~60 s of wall clock, so on a busy machine it can fail with
+  every hash equal. First run on shot 5 (Neon's full suite pinning a core): 189 ticks, 9 checkpoints, 0 differ →
+  FAIL on the count. Reruns under the same load: shot 5 417 and 371 ticks, pass; shot 4 333, 337, 334, pass. X4b
+  (forced drift corrected) passes. Next audit: count checkpoints over a tick span, not over a stretch of real time.
+- X17 used to resolve its argument relative to `audit/` and labelled the build under test "shot4"; both fixed.
+- X12 is meant to be run against shot 2 (as AUDIT 3's command line says); against shot 4 it correctly finds 0 real
+  changes and flags the historical list.
+
+## Reproduce
+```
+node audit/x18-sim-unchanged.js     delivery/shot4/armedthropods.html delivery/shot5/armedthropods.html
+node audit/x19-missions-unchanged.js delivery/shot4/armedthropods.html delivery/shot5/armedthropods.html
+node delivery/shot5/ar-tests.js --fast ; node delivery/shot5/browser-tests.js   # run in a scratch copy: they write results.jsonl beside themselves
+node audit/x20-frame-cost.js  delivery/shot4/armedthropods.html delivery/shot5/armedthropods.html
+node audit/x21-unit-sheet.js  delivery/shot5/armedthropods.html /tmp/x21
+node audit/x22-render-fog.js  delivery/shot5/armedthropods.html
+node audit/x23-hover-fog.js   delivery/shot5/armedthropods.html
+node audit/x12-data-diff.js versions/armedthropods_shot2.html delivery/shot5/armedthropods.html
+```
+
+---
+
 # AUDIT 4: Armedthropods shot 4
 
 Kehai Interim, 2026-12-10. Spec: `specs/v4/PROMPT.md` (a fix-only shot from AUDIT 3); preregistration:

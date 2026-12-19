@@ -2,7 +2,7 @@
 // skirmish (you vs a normal AI) for 75 s of real time with no orders, recording every feedback toast the page shows
 // the local player. Run on shot 3 (should show the stray "Supply cap reached") and shot 4 (should not).
 const path=require('path'),open=require('./cdp.js');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-(async()=>{for(const [label,file,port] of [['shot3','../delivery/shot3/armedthropods.html',9481],['shot4',process.argv[2],9482]]){
+(async()=>{for(const [label,file,port] of [['shot3','../delivery/shot3/armedthropods.html',9481],['under test',path.resolve(process.argv[2]),9482]]){
  const p=await open(path.resolve(__dirname,file),port);try{
   await p.ev(`(()=>{const s=document.getElementById('slot-fac-0');s.value='convocation';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
   await p.ev(`document.getElementById('btn-start-skirmish').click()`);await sleep(500);
